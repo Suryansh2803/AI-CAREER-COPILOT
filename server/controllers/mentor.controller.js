@@ -1,5 +1,6 @@
 import asyncHandler from '../utils/asyncHandler.js';
 import { getMentorResponse } from '../services/mentorService.js';
+import Profile from '../models/Profile.js';
 
 /**
  * POST /api/mentor/chat
@@ -12,10 +13,17 @@ export const chat = asyncHandler(async (req, res) => {
     throw new Error('Message is required.');
   }
 
-  const response = await getMentorResponse(message, {
+  // Fetch the full profile to give Gemini real context
+  const profile = await Profile.findOne({ user: req.user._id }).lean();
+  const userContext = {
     userId: req.user._id,
     name: req.user.name,
-  });
+    onboardingData: profile?.onboardingData || {},
+    skills: profile?.skills || [],
+    careerReadiness: profile?.careerReadiness || {},
+  };
+
+  const response = await getMentorResponse(message, userContext);
 
   res.json({
     success: true,

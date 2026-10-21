@@ -1,13 +1,52 @@
 /**
  * AI Service — Roadmap Generator
+ * Uses Gemini AI when the API key is available, falls back to mock data.
  */
 
-const DEMO_MODE = !process.env.OPENAI_API_KEY;
+import { callGemini, parseGeminiJSON, GEMINI_AVAILABLE } from './geminiClient.js';
 
-export async function generateRoadmap(targetRole, skillGaps, _userProfile) {
-  if (DEMO_MODE) return mockRoadmap(targetRole, skillGaps);
-  return mockRoadmap(targetRole, skillGaps);
+// ─── Gemini Implementation ───────────────────────────────────────────────────
+
+async function geminiRoadmap(targetRole, skillGaps, userProfile) {
+  const profile = userProfile?.onboardingData || userProfile || {};
+  const gaps = Array.isArray(skillGaps)
+    ? skillGaps.map((g) => g.name || g).join(', ')
+    : 'Not specified';
+
+  const prompt = `You are a senior software engineering career coach. Create a personalized 30-day learning roadmap.
+
+Target role: ${targetRole || profile.targetRole || 'Software Development Engineer'}
+Skill gaps to address: ${gaps}
+User level: ${profile.experience || profile.currentLevel || 'Student'}
+
+Return ONLY a JSON object with EXACTLY this structure:
+{
+  "title": "30-Day Career Roadmap",
+  "targetRole": "<target role string>",
+  "duration": 30,
+  "weeks": [
+    {
+      "weekNumber": 1,
+      "title": "<week theme>",
+      "tasks": [
+        {
+          "title": "<specific actionable task>",
+          "estimatedTime": "<e.g. 2 hours>",
+          "difficulty": "<Easy|Medium|Hard>",
+          "status": "pending"
+        }
+      ]
+    }
+  ]
 }
+
+Include 4 weeks, each with 4-6 specific, actionable tasks. Make them directly relevant to the skill gaps listed.`;
+
+  const text = await callGemini(prompt, { temperature: 0.5 });
+  return parseGeminiJSON(text);
+}
+
+// ─── Mock Fallback ────────────────────────────────────────────────────────────
 
 function mockRoadmap(_targetRole, _gaps) {
   return {
@@ -61,4 +100,17 @@ function mockRoadmap(_targetRole, _gaps) {
       },
     ],
   };
+}
+
+// ─── Exported API ─────────────────────────────────────────────────────────────
+
+export async function generateRoadmap(targetRole, skillGaps, userProfile) {
+  if (GEMINI_AVAILABLE()) {
+    try {
+      return await geminiRoadmap(targetRole, skillGaps, userProfile);
+    } catch (err) {
+      console.error('[Roadmap] Gemini error, falling back to mock:', err.message);
+    }
+  }
+  return mockRoadmap(targetRole, skillGaps);
 }

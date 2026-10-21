@@ -1,8 +1,33 @@
 /**
  * AI Service — Career Mentor Chat
+ * Uses Gemini AI when the API key is available, falls back to mock data.
  */
 
-const DEMO_MODE = !process.env.OPENAI_API_KEY;
+import { callGemini, GEMINI_AVAILABLE } from './geminiClient.js';
+
+// ─── Gemini Implementation ───────────────────────────────────────────────────
+
+async function geminiMentorResponse(message, userContext = {}) {
+  const profile = userContext?.onboardingData || userContext || {};
+  const prompt = `You are an expert career mentor and coach for students preparing for software engineering roles.
+
+User profile:
+- Target role: ${profile.targetRole || profile.careerGoal || 'Software Development Engineer'}
+- Current skills: ${JSON.stringify(profile.skills || [])}
+- Experience level: ${profile.experience || profile.currentLevel || 'Student'}
+
+The user sent this message: "${message}"
+
+Respond as a knowledgeable, supportive career mentor. Be specific, actionable, and encouraging.
+Use markdown formatting (bold, lists) to make the response clear and scannable.
+Keep the response focused and under 300 words.
+Return ONLY the mentor's response text — no JSON, no preamble.`;
+
+  const text = await callGemini(prompt, { temperature: 0.8 });
+  return { message: text.trim(), type: 'ai' };
+}
+
+// ─── Fallback Mock ───────────────────────────────────────────────────────────
 
 const mentorResponses = {
   'what should i study today': {
@@ -23,30 +48,14 @@ const mentorResponses = {
   },
 };
 
-export async function getMentorResponse(message, _userContext) {
-  if (DEMO_MODE) return mockMentorResponse(message);
-  return mockMentorResponse(message);
-}
-
 function mockMentorResponse(message) {
   const lower = message.toLowerCase().trim();
-
   for (const [key, response] of Object.entries(mentorResponses)) {
-    if (key !== 'default' && lower.includes(key)) {
-      return response;
-    }
+    if (key !== 'default' && lower.includes(key)) return response;
   }
-
-  // Check for partial matches
-  if (lower.includes('study') || lower.includes('learn today')) {
-    return mentorResponses['what should i study today'];
-  }
-  if (lower.includes('ready') || lower.includes('internship') || lower.includes('job')) {
-    return mentorResponses['am i ready for an sde internship'];
-  }
-  if (lower.includes('skill') || lower.includes('next') || lower.includes('improve')) {
-    return mentorResponses['what skill should i learn next'];
-  }
+  if (lower.includes('study') || lower.includes('learn today')) return mentorResponses['what should i study today'];
+  if (lower.includes('ready') || lower.includes('internship') || lower.includes('job')) return mentorResponses['am i ready for an sde internship'];
+  if (lower.includes('skill') || lower.includes('next') || lower.includes('improve')) return mentorResponses['what skill should i learn next'];
   if (lower.includes('resume')) {
     return {
       message: "Let me review your resume situation:\n\n📄 **Current Resume Score: 76/100**\n\n**Key Improvements Needed:**\n1. Add quantifiable metrics to your project descriptions\n2. Include a professional summary at the top\n3. Add missing keywords: REST API, CI/CD, Cloud Computing\n4. Link your GitHub profile and portfolio\n\nWould you like me to help you rewrite specific bullet points? Upload your resume in the Resume Analyzer for a detailed breakdown!",
@@ -59,6 +68,18 @@ function mockMentorResponse(message) {
       type: 'project',
     };
   }
-
   return mentorResponses.default;
+}
+
+// ─── Exported API ─────────────────────────────────────────────────────────────
+
+export async function getMentorResponse(message, userContext) {
+  if (GEMINI_AVAILABLE()) {
+    try {
+      return await geminiMentorResponse(message, userContext);
+    } catch (err) {
+      console.error('[Mentor] Gemini error, falling back to mock:', err.message);
+    }
+  }
+  return mockMentorResponse(message);
 }
