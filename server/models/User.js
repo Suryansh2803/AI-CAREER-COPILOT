@@ -36,15 +36,12 @@ const userSchema = new mongoose.Schema({
     type: Boolean,
     default: false,
   },
+  // Onboarding stores a rich, variable-shaped survey payload
+  // (targetCompany, projects, dsaLevel, certifications, resume metadata, …),
+  // so keep it as flexible Mixed data instead of stripping unknown keys.
   onboardingData: {
-    targetRole: String,
-    currentYear: String,
-    college: String,
-    branch: String,
-    skills: [String],
-    experience: String,
-    goals: [String],
-    studyHours: String,
+    type: mongoose.Schema.Types.Mixed,
+    default: {},
   },
   lastLogin: {
     type: Date,

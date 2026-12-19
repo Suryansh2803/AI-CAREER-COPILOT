@@ -9,21 +9,56 @@ import { callGemini, parseGeminiJSON, GEMINI_AVAILABLE } from './geminiClient.js
 
 async function geminiCareerAnalysis(userProfile, skills) {
   const profile = userProfile?.onboardingData || userProfile || {};
-  const skillList = skills?.length ? skills.map((s) => s.name || s).join(', ') : 'Not specified';
+  const skillList = skills?.length
+    ? skills
+        .map((s) =>
+          typeof s === 'string'
+            ? s
+            : `${s.name || s}${Number.isFinite(Number(s.level)) ? ` (${s.level}/100)` : ''}`
+        )
+        .join(', ')
+    : 'Not specified';
+  const education =
+    [profile.college, profile.branch, profile.currentYear || profile.year]
+      .filter(Boolean)
+      .join(', ') || 'Not specified';
+  const projects = (Array.isArray(profile.projects) ? profile.projects : [])
+    .filter((p) => p && (p.name || p.description))
+    .slice(0, 5)
+    .map((p) => `${p.name || 'Project'}: ${String(p.description || '').slice(0, 140)}`)
+    .join('; ') || 'None listed';
+  const dsa = [
+    profile.dsaLevel ? `Level: ${profile.dsaLevel}` : '',
+    profile.dsaProblems ? `Problems solved: ${profile.dsaProblems}` : '',
+    Array.isArray(profile.dsaTopics) && profile.dsaTopics.length
+      ? `Topics: ${profile.dsaTopics.join(', ')}`
+      : '',
+  ]
+    .filter(Boolean)
+    .join('; ') || 'Not specified';
+  const resumeInfo = profile.resumeFileName
+    ? `Resume uploaded (${profile.resumeFileName})`
+    : 'No resume uploaded yet';
 
   const prompt = `You are an expert career counselor for software engineering students.
 
 Analyze this user's career readiness profile:
 - Target role: ${profile.targetRole || profile.careerGoal || 'Software Development Engineer'}
+- Target company: ${profile.targetCompany || 'Not specified'}
 - Current skills: ${skillList}
 - Experience level: ${profile.experience || profile.currentLevel || 'Student'}
-- Education: ${profile.education || 'Not specified'}
+- Education: ${education}
+- DSA preparation: ${dsa}
+- Projects: ${projects}
+- Certifications: ${(Array.isArray(profile.certifications) ? profile.certifications : []).map((c) => (typeof c === 'string' ? c : c?.name)).filter(Boolean).join(', ') || 'None listed'}
+- Resume: ${resumeInfo}
+- Goals: ${(Array.isArray(profile.goals) ? profile.goals : []).join(', ') || 'Not specified'}
 
-Return a JSON object with EXACTLY this structure (no extra keys, no markdown):
+Base the scores on THIS data (do not return generic numbers if the profile is strong or weak). Return a JSON object with EXACTLY this structure (no extra keys, no markdown):
 {
   "readinessScore": <integer 0-100>,
   "previousScore": <integer 0-100, slightly less than readinessScore>,
-  "status": "<one of: 'On Track', 'Behind Schedule', 'Ahead of Target', 'Just Starting'>",
+  "status": "<one of: 'On Track', 'Needs Work', 'Excellent', 'Getting Started'>",
   "skillRadar": {
     "dsa": <integer 0-100>,
     "development": <integer 0-100>,
@@ -92,6 +127,8 @@ function mockCareerAnalysis(_profile, _skills) {
 }
 
 function mockSimulation(currentScore, selectedActions) {
+  // Known boost per milestone. Accept both human titles AND the ids the
+  // frontend sends ('graph-dp', 'nodejs', ...) so a match isn't missed.
   const improvements = {
     'Complete Graph + DP': 3,
     'Learn Node.js': 4,
@@ -100,33 +137,64 @@ function mockSimulation(currentScore, selectedActions) {
     'Learn System Design': 4,
     'Complete 3 Mock Interviews': 2,
   };
+  // alias id -> canonical title
+  const aliases = {
+    'graph-dp': 'Complete Graph + DP',
+    'nodejs': 'Learn Node.js',
+    'backend-proj': 'Build Backend Project',
+    'sql': 'Improve SQL',
+    'system-design': 'Learn System Design',
+    'mock-interviews': 'Complete 3 Mock Interviews',
+  };
+  const norm = (s) => String(s || '').trim().toLowerCase();
+  const boostFor = (action) => {
+    const key = norm(action);
+    // exact title match, alias match, or normalized-title match
+    for (const [title, boost] of Object.entries(improvements)) {
+      if (norm(title) === key) return boost;
+    }
+    const aliased = aliases[key];
+    if (aliased && improvements[aliased] !== undefined) return improvements[aliased];
+    return 2; // unknown action gets a conservative default boost
+  };
+
+  const score = Number.isFinite(Number(currentScore)) ? Number(currentScore) : 0;
   let totalBoost = 0;
-  selectedActions.forEach((action) => { totalBoost += improvements[action] || 2; });
-  const projectedScore = Math.min(100, currentScore + totalBoost);
+  selectedActions.forEach((action) => { totalBoost += boostFor(action); });
+  const projectedScore = Math.min(100, score + totalBoost);
   return {
-    currentScore,
+    currentScore: score,
     projectedScore,
     improvement: totalBoost,
     selectedActions,
-    breakdown: selectedActions.map((action) => ({ action, boost: improvements[action] || 2 })),
+    breakdown: selectedActions.map((action) => ({ action, boost: boostFor(action) })),
   };
 }
 
-function mockSkillGaps(_userSkills, _targetRole) {
+function mockSkillGaps(userSkills, _targetRole) {
+  // Offline fallback still reflects the user's REAL skills instead of a
+  // hardcoded persona, so output isn't identical for everyone.
+  const names = (userSkills || [])
+    .map((s) => (typeof s === 'string' ? s : s?.name))
+    .filter(Boolean);
+  const has = (n) => names.some((x) => x.toLowerCase() === n.toLowerCase());
+
+  const matched = names.map((name) => ({ name, level: 75 }));
+  const missing = [
+    { name: 'Backend Development', priority: 'Critical' },
+    { name: 'System Design', priority: 'High' },
+    { name: 'AWS', priority: 'Medium' },
+    { name: 'Docker', priority: 'Low' },
+  ].filter((m) => !has(m.name));
+
   return {
-    matched: [
-      { name: 'DSA', level: 85 }, { name: 'C++', level: 80 }, { name: 'SQL', level: 72 },
-      { name: 'Git', level: 75 }, { name: 'React', level: 70 },
-    ],
-    missing: [
-      { name: 'Backend Development', priority: 'Critical' }, { name: 'System Design', priority: 'High' },
-      { name: 'AWS', priority: 'Medium' }, { name: 'Docker', priority: 'Low' },
-    ],
+    matched,
+    missing,
     priorities: {
-      critical: ['Backend Development'],
-      high: ['System Design'],
-      medium: ['AWS', 'Testing'],
-      low: ['Docker', 'Kubernetes'],
+      critical: missing.filter((m) => m.priority === 'Critical').map((m) => m.name),
+      high: missing.filter((m) => m.priority === 'High').map((m) => m.name),
+      medium: missing.filter((m) => m.priority === 'Medium').map((m) => m.name),
+      low: missing.filter((m) => m.priority === 'Low').map((m) => m.name),
     },
   };
 }

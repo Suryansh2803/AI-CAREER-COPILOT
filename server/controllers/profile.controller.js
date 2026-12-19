@@ -1,4 +1,5 @@
 import Profile from '../models/Profile.js';
+import User from '../models/User.js';
 import asyncHandler from '../utils/asyncHandler.js';
 
 /**
@@ -19,8 +20,8 @@ export const getProfile = asyncHandler(async (req, res) => {
  */
 export const updateProfile = asyncHandler(async (req, res) => {
   const allowedFields = [
-    'targetRole', 'currentYear', 'college', 'branch',
-    'bio', 'linkedin', 'github', 'portfolio',
+    'targetRole', 'targetCompany', 'currentYear', 'college', 'branch',
+    'location', 'bio', 'linkedin', 'github', 'portfolio',
   ];
 
   const updates = {};
@@ -33,8 +34,28 @@ export const updateProfile = asyncHandler(async (req, res) => {
   const profile = await Profile.findOneAndUpdate(
     { user: req.user._id },
     updates,
-    { new: true, upsert: true, runValidators: true }
+    { new: true, upsert: true, runValidators: true, setDefaultsOnInsert: true }
   );
+
+  // Keep the onboarding snapshot used by AI features in sync with edits.
+  const syncedFields = ['targetRole', 'currentYear', 'college', 'branch', 'targetCompany'];
+  const syncUpdates = {};
+  for (const field of syncedFields) {
+    if (updates[field] !== undefined) syncUpdates[field] = updates[field];
+  }
+  if (updates.currentYear !== undefined) syncUpdates.year = updates.currentYear;
+  if (Object.keys(syncUpdates).length) {
+    const user = await User.findById(req.user._id);
+    if (user) {
+      user.onboardingData = {
+        ...(user.onboardingData && typeof user.onboardingData === 'object'
+          ? user.onboardingData
+          : {}),
+        ...syncUpdates,
+      };
+      await user.save();
+    }
+  }
 
   res.json({ success: true, profile });
 });

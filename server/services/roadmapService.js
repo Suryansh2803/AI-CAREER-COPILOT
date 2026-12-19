@@ -43,15 +43,22 @@ Return ONLY a JSON object with EXACTLY this structure:
 Include 4 weeks, each with 4-6 specific, actionable tasks. Make them directly relevant to the skill gaps listed.`;
 
   const text = await callGemini(prompt, { temperature: 0.5 });
-  return parseGeminiJSON(text);
+  const parsed = parseGeminiJSON(text);
+  const validWeeks = Array.isArray(parsed?.weeks)
+    ? parsed.weeks.filter((w) => Array.isArray(w?.tasks) && w.tasks.length > 0)
+    : [];
+  if (!validWeeks.length) {
+    throw new Error('Gemini returned a roadmap without usable weeks');
+  }
+  return { ...parsed, weeks: validWeeks };
 }
 
 // ─── Mock Fallback ────────────────────────────────────────────────────────────
 
-function mockRoadmap(_targetRole, _gaps) {
+function mockRoadmap(targetRole, _gaps) {
   return {
     title: '30-Day Career Roadmap',
-    targetRole: 'Software Development Engineer',
+    targetRole: targetRole || 'Software Development Engineer',
     duration: 30,
     weeks: [
       {

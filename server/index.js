@@ -1,5 +1,4 @@
-import dotenv from 'dotenv';
-dotenv.config();
+import 'dotenv/config';
 
 import express from 'express';
 import cors from 'cors';
@@ -7,9 +6,12 @@ import helmet from 'helmet';
 import morgan from 'morgan';
 import cookieParser from 'cookie-parser';
 import rateLimit from 'express-rate-limit';
+import session from 'express-session';
+import passport from 'passport';
 
 import { connectDB } from './config/database.js';
 import { errorHandler, notFound } from './middleware/errorHandler.js';
+import { configurePassport } from './config/passport.js';
 
 // Route imports
 import authRoutes from './routes/auth.routes.js';
@@ -34,10 +36,32 @@ app.use(cors({
   credentials: true,
 }));
 
+// ─── Session & Passport (for Google OAuth) ───
+app.use(
+  session({
+    secret: process.env.SESSION_SECRET || 'ai-career-copilot-session-secret',
+    resave: false,
+    saveUninitialized: false,
+    cookie: {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === 'production',
+      maxAge: 15 * 60 * 1000, // 15 minutes
+    },
+  })
+);
+app.use(passport.initialize());
+app.use(passport.session());
+
+// Configure Passport strategies before routes
+configurePassport();
+
 // ─── Rate Limiting ───
+// Generous limit in development for SPA navigation + AI calls; stricter in prod.
 const limiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 100,
+  max: process.env.NODE_ENV === 'production' ? 600 : 5000,
+  standardHeaders: true,
+  legacyHeaders: false,
   message: { error: 'Too many requests, please try again later.' },
 });
 app.use('/api/', limiter);

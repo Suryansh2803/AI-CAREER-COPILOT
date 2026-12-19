@@ -1,13 +1,11 @@
 import { useState, useEffect, useRef } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link } from 'react-router-dom'
 import {
   Sparkles,
   TrendingUp,
   ArrowRight,
-  ArrowRightLeft,
   Check,
-  Plus,
   RotateCcw,
   Sliders,
   Cpu,
@@ -18,17 +16,12 @@ import {
   AlertCircle,
   Zap,
   Target,
-  Award,
-  ShieldCheck,
-  CheckCircle2,
   Compass,
 } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import Card from '../components/ui/Card'
-import Badge from '../components/ui/Badge'
-import Button from '../components/ui/Button'
-import ProgressBar from '../components/ui/ProgressBar'
 import { careerAPI } from '../services/api'
+import { scoreProfile } from './CareerTwinPage'
 
 // ── Smooth Number Counter Component ───────────────────────────
 function AnimatedNumber({ value, duration = 500 }) {
@@ -135,13 +128,14 @@ const SKILL_OPTIONS = [
 ]
 
 export default function CareerSimulatorPage() {
-  const { user } = useAuth()
-  const navigate = useNavigate()
+  const { demoMode, getOnboardingData } = useAuth()
 
-  // Base score from prompt
-  const BASE_SCORE = 78
+  // Real baseline readiness from the user's career assessment (no hardcoded 78)
+  const [baseScore, setBaseScore] = useState(0)
+  const [readinessStatus, setReadinessStatus] = useState('Not assessed')
+  const [baselineReady, setBaselineReady] = useState(false)
 
-  // Default selection matching user prompt example (+11 total: Node.js 4 + System Design 4 + Graph+DP 3 = 89)
+  // Default selection matching user prompt example (+11 total: Node.js 4 + System Design 4 + Graph+DP 3)
   const [selectedSkillIds, setSelectedSkillIds] = useState(['graph-dp', 'nodejs', 'system-design'])
 
   // Toggle selection
@@ -160,22 +154,60 @@ export default function CareerSimulatorPage() {
     setSelectedSkillIds([])
   }
 
-  // Sync simulation to backend
+  const demoBase = () => {
+    const onboarding = getOnboardingData() || {}
+    let demoProfile = {}
+    try { demoProfile = JSON.parse(localStorage.getItem('acc_demo_profile') || '{}') || {} } catch { demoProfile = {} }
+    const merged = { ...onboarding, ...demoProfile }
+    const local = scoreProfile(merged)
+    return { score: local.score, status: local.status }
+  }
+
+  // Load real baseline readiness once
   useEffect(() => {
+    if (demoMode) {
+      const local = demoBase()
+      setBaseScore(local.score)
+      setReadinessStatus(local.status)
+      setBaselineReady(true)
+      return
+    }
+    careerAPI.getAssessment()
+      .then((res) => {
+        const a = res?.assessment
+        if (a && typeof a.readinessScore === 'number') {
+          setBaseScore(Math.round(a.readinessScore))
+          setReadinessStatus(a.status || 'On Track')
+          setBaselineReady(true)
+        }
+      })
+      .catch(() => {})
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [demoMode])
+
+  // Real backend simulation result (kept in sync with backend math)
+  const [backendProjection, setBackendProjection] = useState(null)
+
+  // Sync simulation to backend and use its returned projection
+  useEffect(() => {
+    if (demoMode || !baselineReady) {
+      setBackendProjection(null)
+      return undefined
+    }
     const timer = setTimeout(() => {
-      careerAPI.simulate(BASE_SCORE, selectedSkillIds).catch(() => {})
+      careerAPI.simulate(baseScore, selectedSkillIds)
+        .then((res) => setBackendProjection(res?.simulation || null))
+        .catch(() => setBackendProjection(null))
     }, 600)
     return () => clearTimeout(timer)
-  }, [selectedSkillIds])
+  }, [selectedSkillIds, baseScore, demoMode, baselineReady])
 
-  // Calculate dynamic projected score
+  // Calculate dynamic projected score (prefer backend, fall back to local math)
   const selectedSkills = SKILL_OPTIONS.filter((s) => selectedSkillIds.includes(s.id))
   const totalImprovement = selectedSkills.reduce((acc, curr) => acc + curr.points, 0)
-  const projectedScore = Math.min(100, BASE_SCORE + totalImprovement)
+  const projectedScore = backendProjection?.projectedScore ?? Math.min(100, baseScore + totalImprovement)
 
   // Derived analysis
-  const hasBackend = selectedSkillIds.includes('nodejs') || selectedSkillIds.includes('backend-proj')
-  const hasSysDesign = selectedSkillIds.includes('system-design')
 
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto space-y-8">
@@ -189,7 +221,7 @@ export default function CareerSimulatorPage() {
         <div>
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-cyan-500/10 border border-cyan-500/25 text-cyan-400 text-xs font-semibold mb-2">
             <Sliders size={13} />
-            <span>Interactive Decision Simulator · Model v2.4</span>
+            <span>Interactive Decision Simulator · Estimate Model</span>
           </div>
           <h1 className="text-3xl sm:text-4xl font-black text-white tracking-tight">
             What If I Improve My Skills?
@@ -203,10 +235,24 @@ export default function CareerSimulatorPage() {
         <div className="flex items-center gap-2 p-2.5 rounded-xl bg-bg-secondary/80 border border-gray-700/60 text-2xs text-gray-400 max-w-xs sm:max-w-sm">
           <AlertCircle size={15} className="text-amber-400 shrink-0" />
           <span>
-            <strong>AI-based estimate:</strong> Projections represent statistical likelihoods calibrated against SDE benchmarks, not a guaranteed prediction.
+            <strong>AI-based estimate:</strong> Projections are heuristic estimates based on your current readiness and selected milestones, not a guaranteed prediction.
           </span>
         </div>
       </motion.div>
+
+      {!baselineReady && (
+        <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <span className="flex items-start gap-2">
+            <AlertCircle size={15} className="shrink-0 mt-0.5" />
+            {demoMode
+              ? 'Complete onboarding or add skills/projects to your profile so the simulator has a real baseline.'
+              : 'No Career Twin assessment exists yet, so your baseline is 0. Generate one first for meaningful projections.'}
+          </span>
+          <Link to="/career-twin" className="font-semibold text-amber-200 hover:text-white whitespace-nowrap">
+            Open Career Twin →
+          </Link>
+        </div>
+      )}
 
       {/* ════════════ HERO COMPARISON CARD: Current vs Projected ════════════ */}
       <motion.div
@@ -223,18 +269,18 @@ export default function CareerSimulatorPage() {
             {/* 1. CURRENT SCORE */}
             <div className="flex-1 flex flex-col items-center sm:items-start text-center sm:text-left space-y-2">
               <span className="text-2xs font-extrabold uppercase tracking-wider text-gray-500">
-                Verified Baseline
+                Current Baseline
               </span>
               <p className="text-sm font-semibold text-gray-300">Current Readiness</p>
               <div className="flex items-baseline gap-1">
                 <span className="text-5xl sm:text-6xl font-black text-white tracking-tight">
-                  {BASE_SCORE}
+                  {baseScore}
                 </span>
                 <span className="text-base font-bold text-gray-500">/100</span>
               </div>
               <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-gray-800 border border-gray-700 text-2xs font-medium text-gray-300">
                 <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-                Current Status: On Track
+                Current Status: {readinessStatus}
               </div>
             </div>
 
@@ -262,7 +308,7 @@ export default function CareerSimulatorPage() {
               </div>
 
               <span className="text-2xs text-gray-500 font-mono mt-3">
-                {BASE_SCORE} → <AnimatedNumber value={projectedScore} />
+                {baseScore} → <AnimatedNumber value={projectedScore} />
               </span>
             </div>
 
@@ -289,10 +335,10 @@ export default function CareerSimulatorPage() {
           <div className="mt-8 pt-6 border-t border-gray-800/80 space-y-2">
             <div className="flex items-center justify-between text-xs font-semibold">
               <span className="text-gray-400">
-                Placement Probability Range: <strong className="text-white">84% → {Math.min(98, 84 + totalImprovement)}%</strong>
+                Projected readiness: <strong className="text-white">{baseScore}% → {projectedScore}%</strong>
               </span>
               <span className="text-cyan-400 font-mono">
-                Cohort: {projectedScore >= 88 ? 'Top 4% Tier-1 Ready' : projectedScore >= 82 ? 'Top 10% Ready' : 'Top 16% Batch'}
+                Projected band: {projectedScore >= 80 ? 'Strong readiness' : projectedScore >= 60 ? 'On track' : projectedScore >= 40 ? 'Developing' : 'Getting started'}
               </span>
             </div>
 
@@ -300,12 +346,12 @@ export default function CareerSimulatorPage() {
               {/* Baseline Fill */}
               <div
                 className="h-full bg-cyan-500 rounded-l-full absolute top-0.5 left-0.5"
-                style={{ width: `${BASE_SCORE}%` }}
+                style={{ width: `${baseScore}%` }}
               />
               {/* Projected Increment Fill */}
               <motion.div
                 className="h-full bg-gradient-to-r from-indigo-500 to-purple-500 rounded-r-full absolute top-0.5"
-                style={{ left: `${BASE_SCORE}%` }}
+                style={{ left: `${baseScore}%` }}
                 initial={{ width: 0 }}
                 animate={{ width: `${totalImprovement}%` }}
                 transition={{ duration: 0.6, ease: 'easeOut' }}
@@ -314,9 +360,9 @@ export default function CareerSimulatorPage() {
 
             <div className="flex items-center justify-between text-2xs text-gray-500 pt-1">
               <span>0% Baseline</span>
-              <span className="text-cyan-400">78% Verified</span>
+              <span className="text-cyan-400">{baseScore}% Current</span>
               <span className="text-purple-400 font-bold">{projectedScore}% Simulated</span>
-              <span>100% Elite</span>
+              <span>100%</span>
             </div>
           </div>
         </Card>
@@ -471,43 +517,35 @@ export default function CareerSimulatorPage() {
                 </h3>
               </div>
 
-              {/* Exact Prompt Required Text */}
+              {/* Dynamic insight based on your real selection */}
               <div className="p-4 rounded-xl bg-bg-secondary/70 border border-gray-800 text-sm text-gray-200 leading-relaxed space-y-2">
                 <p className="font-semibold text-cyan-300">
-                  &ldquo;Your largest improvement comes from Backend Development and System Design because these are currently high-priority gaps for your target SDE role.&rdquo;
+                  {selectedSkills.length === 0
+                    ? 'Select milestones to see how they move your projected readiness.'
+                    : `Your largest improvement comes from ${[...selectedSkills].sort((a, b) => b.points - a.points).slice(0, 2).map((s) => s.title).join(' and ')}.`}
                 </p>
                 <p className="text-xs text-gray-400 pt-1">
-                  While your DSA readiness is already verified at 85%, campus recruiters at Amazon and Tier-1 product firms heavily test practical API design and distributed system trade-offs.
+                  {selectedSkills.length
+                    ? `Simulated +${totalImprovement} readiness points on top of your current ${baseScore}/100 baseline.`
+                    : `Your current baseline is ${baseScore}/100. Pick milestones to simulate improvements.`}
                 </p>
               </div>
 
-              {/* Breakdown Tiers */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-3 text-xs">
-                <div className="p-3 rounded-xl bg-card border border-gray-800 space-y-1">
-                  <span className="text-2xs font-bold uppercase text-purple-400 block">
-                    High-Leverage Factor (+8 Pts)
-                  </span>
-                  <p className="font-semibold text-white">Node.js + System Design</p>
-                  <p className="text-2xs text-gray-400">
-                    Bridges your #1 and #2 critical qualification gaps.
-                  </p>
+              {/* Breakdown of your selected milestones */}
+              {selectedSkills.length > 0 && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-3 text-xs">
+                  {selectedSkills.map((skill) => (
+                    <div key={skill.id} className="p-3 rounded-xl bg-card border border-gray-800 space-y-1">
+                      <span className="text-2xs font-bold uppercase text-purple-400 block">
+                        +{skill.points} Pts
+                      </span>
+                      <p className="font-semibold text-white">{skill.title}</p>
+                      <p className="text-2xs text-gray-400">{skill.category}</p>
+                    </div>
+                  ))}
                 </div>
-
-                <div className="p-3 rounded-xl bg-card border border-gray-800 space-y-1">
-                  <span className="text-2xs font-bold uppercase text-cyan-400 block">
-                    Refinement Factor (+3 Pts)
-                  </span>
-                  <p className="font-semibold text-white">Graph + DP Mastery</p>
-                  <p className="text-2xs text-gray-400">
-                    Elevates you into top-bracket contest tier solutions.
-                  </p>
-                </div>
-              </div>
+              )}
             </div>
-
-            <p className="text-2xs text-gray-500">
-              Simulation models are recalibrated weekly based on actual interview trends from 2026 hiring batches.
-            </p>
           </Card>
         </motion.div>
 
@@ -530,22 +568,22 @@ export default function CareerSimulatorPage() {
                   Prescribed Learning Track
                 </span>
                 <h3 className="text-2xl font-black text-white tracking-tight">
-                  Start Backend Roadmap
+                  Open Your Career Roadmap
                 </h3>
               </div>
 
               <p className="text-xs sm:text-sm text-gray-300 leading-relaxed">
-                Transform these simulated numbers into verified points. Follow our structured 30-day curriculum covering Node.js, Express, MongoDB schemas, and containerization.
+                Turn these simulated numbers into real progress. Your roadmap turns your target role and current gaps into phased tasks you can check off to earn XP.
               </p>
 
               <div className="p-3 rounded-xl bg-bg-secondary/70 border border-gray-800/80 text-xs space-y-1">
                 <div className="flex items-center justify-between text-gray-400">
-                  <span>Target Role</span>
-                  <strong className="text-white">Amazon SDE-1</strong>
+                  <span>Projected Readiness</span>
+                  <strong className="text-white">{baseScore}% → {projectedScore}%</strong>
                 </div>
                 <div className="flex items-center justify-between text-gray-400">
-                  <span>Projected Completion</span>
-                  <strong className="text-emerald-400 font-bold">89/100 Readiness</strong>
+                  <span>Milestones Selected</span>
+                  <strong className="text-emerald-400 font-bold">{selectedSkills.length}</strong>
                 </div>
               </div>
             </div>
@@ -558,7 +596,7 @@ export default function CareerSimulatorPage() {
                   whileTap={{ scale: 0.98 }}
                   className="w-full flex items-center justify-center gap-2.5 py-3.5 px-4 rounded-xl font-bold text-sm bg-gradient-to-r from-cyan-500 via-indigo-600 to-purple-600 text-white shadow-glow-cyan hover:shadow-cyan-500/40 transition-all cursor-pointer"
                 >
-                  <span>Start Backend Roadmap</span>
+                  <span>Open Career Roadmap</span>
                   <ArrowRight size={17} />
                 </motion.button>
               </Link>

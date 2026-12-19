@@ -9,16 +9,36 @@ import { callGemini, GEMINI_AVAILABLE } from './geminiClient.js';
 
 async function geminiMentorResponse(message, userContext = {}) {
   const profile = userContext?.onboardingData || userContext || {};
+  const skills = (userContext?.skills?.length ? userContext.skills : profile.skills || [])
+    .map((s) => (typeof s === 'string' ? s : `${s.name}${Number.isFinite(Number(s.level)) ? ` (${s.level}/100)` : ''}`))
+    .join(', ');
+  const projects = (Array.isArray(profile.projects) ? profile.projects : [])
+    .filter((p) => p && (p.name || p.description))
+    .slice(0, 4)
+    .map((p) => `${p.name || 'Project'}: ${String(p.description || '').slice(0, 120)}`)
+    .join('; ');
+  const assessment = userContext?.assessment;
+  const gaps = assessment?.careerGaps?.length
+    ? assessment.careerGaps.join(', ')
+    : (profile.weaknesses || []).join(', ');
+
   const prompt = `You are an expert career mentor and coach for students preparing for software engineering roles.
 
 User profile:
+- Name: ${userContext?.name || 'Student'}
 - Target role: ${profile.targetRole || profile.careerGoal || 'Software Development Engineer'}
-- Current skills: ${JSON.stringify(profile.skills || [])}
-- Experience level: ${profile.experience || profile.currentLevel || 'Student'}
+- Target company: ${profile.targetCompany || 'Not specified'}
+- Education: ${[profile.college, profile.branch, profile.currentYear || profile.year].filter(Boolean).join(', ') || 'Not specified'}
+- Current skills: ${skills || 'Not specified'}
+- DSA preparation: ${[profile.dsaLevel, profile.dsaProblems ? `${profile.dsaProblems} problems` : ''].filter(Boolean).join(', ') || 'Not specified'}
+- Projects: ${projects || 'None listed'}
+- Readiness score: ${assessment?.readinessScore ?? userContext?.careerReadiness?.score ?? 'Not assessed'}/100
+- Strengths: ${(assessment?.strengths || []).join(', ') || 'Not provided'}
+- Weaknesses / gaps: ${gaps || 'Not provided'}
 
 The user sent this message: "${message}"
 
-Respond as a knowledgeable, supportive career mentor. Be specific, actionable, and encouraging.
+Respond as a knowledgeable, supportive career mentor. Be specific and reference the user's real profile where relevant. Be actionable and encouraging.
 Use markdown formatting (bold, lists) to make the response clear and scannable.
 Keep the response focused and under 300 words.
 Return ONLY the mentor's response text — no JSON, no preamble.`;

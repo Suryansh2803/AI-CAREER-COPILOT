@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useState, useEffect, useCallback } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Link } from 'react-router-dom'
 import {
@@ -26,6 +26,7 @@ import Card from '../components/ui/Card'
 import Badge from '../components/ui/Badge'
 import Button from '../components/ui/Button'
 import ProgressBar from '../components/ui/ProgressBar'
+import { careerAPI, profileAPI, skillsAPI } from '../services/api'
 
 const SKILL_DIMENSIONS = [
   { name: 'DSA', icon: Code2, signals: ['dsa', 'algorithm', 'problem solving'] },
@@ -36,7 +37,7 @@ const SKILL_DIMENSIONS = [
   { name: 'Communication', icon: Compass, signals: [] },
 ]
 
-function scoreProfile(profile = {}) {
+export function scoreProfile(profile = {}) {
   const skills = (profile.skills || []).map((skill) => String(skill).toLowerCase())
   const projects = (profile.projects || []).filter((project) => project.name || project.description)
   const stack = projects.map((project) => `${project.techStack || ''} ${project.description || ''}`).join(' ').toLowerCase()
@@ -85,6 +86,116 @@ function scoreProfile(profile = {}) {
     impact: `Priority ${index + 1}`,
   }))
   return { score, status, radarSkills, strengths, weaknesses: [...sorted].reverse().slice(0, 3).map((skill) => ({ title: skill.name, level: `${skill.value}%`, status: skill.value < 45 ? 'Needs Attention' : 'Room to Improve', desc: skill.status, icon: skill.icon })), careerGaps: gaps, targetRole: profile.targetRole || 'Add a target role', targetCompany: profile.targetCompany || '', sourceReady: Boolean(profile.targetRole || skills.length || projects.length) }
+}
+
+const RADAR_KEYS = ['dsa', 'development', 'projects', 'csFundamentals', 'resume', 'communication']
+
+const GAP_STYLES = [
+  { color: 'rose', border: 'border-rose-500/40 bg-rose-500/10 text-rose-300', badgeColor: 'bg-rose-500/20 text-rose-400 border-rose-500/40' },
+  { color: 'amber', border: 'border-amber-500/40 bg-amber-500/10 text-amber-300', badgeColor: 'bg-amber-500/20 text-amber-400 border-amber-500/40' },
+  { color: 'cyan', border: 'border-cyan-500/40 bg-cyan-500/10 text-cyan-300', badgeColor: 'bg-cyan-500/20 text-cyan-400 border-cyan-500/40' },
+]
+
+const KEYWORD_DIMENSIONS = [
+  { pattern: /dsa|algorithm|leetcode|problem solving|data structure/i, index: 0 },
+  { pattern: /project|portfolio|github|deploy/i, index: 2 },
+  { pattern: /resume|cv|ats|internship/i, index: 4 },
+  { pattern: /communicat|interview|behavioral|soft skill/i, index: 5 },
+  { pattern: /sql|dbms|database|network|operating system|fundamental|cs\b/i, index: 3 },
+  { pattern: /react|node|javascript|typescript|python|java|frontend|backend|development|framework|api/i, index: 1 },
+]
+
+function iconForText(text, fallbackIcon = Sparkles) {
+  const value = String(text || '')
+  for (const { pattern, index } of KEYWORD_DIMENSIONS) {
+    if (pattern.test(value)) return SKILL_DIMENSIONS[index].icon
+  }
+  return fallbackIcon
+}
+
+function mergeProfileContext(prev, profile, skillNames) {
+  const p = profile || {}
+  return {
+    ...prev,
+    targetRole: p.targetRole || prev.targetRole,
+    targetCompany: p.targetCompany || prev.targetCompany,
+    currentYear: p.currentYear || prev.currentYear || prev.year,
+    college: p.college || prev.college,
+    branch: p.branch || prev.branch,
+    location: p.location || prev.location,
+    bio: p.bio || prev.bio,
+    github: p.github || prev.github,
+    linkedin: p.linkedin || prev.linkedin,
+    portfolio: p.portfolio || prev.portfolio,
+    skills: skillNames.length ? skillNames : (prev.skills || []),
+  }
+}
+
+function buildAnalysisFromAssessment(assessment, fallbackAnalysis, profileData) {
+  if (!assessment) return fallbackAnalysis
+  const radar = assessment.skillRadar || {}
+
+  const radarSkills = SKILL_DIMENSIONS.map((dimension, index) => {
+    const fallback = fallbackAnalysis.radarSkills[index]
+    const raw = radar[RADAR_KEYS[index]]
+    const value = Number.isFinite(Number(raw)) ? Math.max(0, Math.min(100, Math.round(Number(raw)))) : fallback.value
+    return { ...fallback, value }
+  })
+
+  const sorted = [...radarSkills].sort((a, b) => b.value - a.value)
+
+  const strengths = (assessment.strengths || []).length
+    ? assessment.strengths.slice(0, 4).map((text) => ({
+        title: text,
+        level: '',
+        badge: 'AI Identified',
+        desc: '',
+        icon: iconForText(text, CheckCircle2),
+      }))
+    : fallbackAnalysis.strengths
+
+  const weaknesses = (assessment.weaknesses || []).length
+    ? assessment.weaknesses.slice(0, 4).map((text) => ({
+        title: text,
+        level: '',
+        status: 'Improve',
+        desc: '',
+        icon: iconForText(text, AlertTriangle),
+      }))
+    : fallbackAnalysis.weaknesses
+
+  const careerGaps = (assessment.careerGaps || []).length
+    ? assessment.careerGaps.slice(0, 3).map((gap, index) => {
+        const style = GAP_STYLES[index] || GAP_STYLES[2]
+        const name = typeof gap === 'string' ? gap : gap.name
+        return {
+          priority: (typeof gap === 'object' && gap.priority) || ['High', 'Medium', 'Build Next'][index] || 'Medium',
+          title: name,
+          ...style,
+          desc: (typeof gap === 'object' && gap.description) || `Focus area for ${profileData.targetRole || 'your target role'}.`,
+          action: `Improve ${name}`,
+          impact: `Priority ${index + 1}`,
+        }
+      })
+    : fallbackAnalysis.careerGaps
+
+  return {
+    ...fallbackAnalysis,
+    score: Number.isFinite(Number(assessment.readinessScore))
+      ? Math.max(0, Math.min(100, Math.round(Number(assessment.readinessScore))))
+      : fallbackAnalysis.score,
+    status: assessment.status || fallbackAnalysis.status,
+    radarSkills,
+    strengths: strengths.length ? strengths : fallbackAnalysis.strengths,
+    weaknesses: weaknesses.length ? weaknesses : fallbackAnalysis.weaknesses,
+    careerGaps: careerGaps.length ? careerGaps : fallbackAnalysis.careerGaps,
+    targetRole: profileData.targetRole || fallbackAnalysis.targetRole,
+    targetCompany: profileData.targetCompany || fallbackAnalysis.targetCompany,
+    sourceReady: fallbackAnalysis.sourceReady,
+    previousScore: assessment.previousScore,
+    recommendations: assessment.recommendations || [],
+    fromAI: true,
+  }
 }
 
 // ── SVG Radar Chart Component ──────────────────────────────────
@@ -278,19 +389,94 @@ function SkillRadarChart({ skills, size = 380 }) {
 
 // ── Main Page Component ────────────────────────────────────────
 export default function CareerTwinPage() {
-  const { user, getOnboardingData } = useAuth()
+  const { user, demoMode, getOnboardingData } = useAuth()
   const [syncing, setSyncing] = useState(false)
+  const [loading, setLoading] = useState(!demoMode)
+  const [error, setError] = useState('')
   const [profileData, setProfileData] = useState(() => getOnboardingData())
-  const analysis = useMemo(() => scoreProfile(profileData), [profileData])
+  const [assessment, setAssessment] = useState(null)
+
+  const localAnalysis = useMemo(() => scoreProfile(profileData), [profileData])
+  const analysis = useMemo(
+    () => buildAnalysisFromAssessment(assessment, localAnalysis, profileData),
+    [assessment, localAnalysis, profileData]
+  )
   const { score, status: readinessStatus, radarSkills, strengths, weaknesses, careerGaps, targetRole, targetCompany } = analysis
   const strongest = radarSkills.reduce((best, item) => item.value > best.value ? item : best, radarSkills[0])
   const primaryGap = radarSkills.reduce((weakest, item) => item.value < weakest.value ? item : weakest, radarSkills[0])
   const listedSkills = profileData.skills || []
 
+  const loadContext = useCallback(async () => {
+    const local = getOnboardingData()
+    if (demoMode) {
+      const demoSaved = (() => {
+        try { return JSON.parse(localStorage.getItem('acc_demo_profile') || '{}') } catch (_) { return {} }
+      })()
+      const demoNames = (() => {
+        try {
+          const raw = JSON.parse(localStorage.getItem('acc_demo_skills') || 'null')
+          return Array.isArray(raw) ? raw.map((s) => s.name).filter(Boolean) : []
+        } catch (_) { return [] }
+      })()
+      setProfileData((prev) => mergeProfileContext({ ...prev, ...local }, demoSaved, demoNames))
+      return
+    }
+    const [pRes, sRes] = await Promise.all([
+      profileAPI.get().catch(() => null),
+      skillsAPI.getAll().catch(() => null),
+    ])
+    const profile = pRes?.profile || {}
+    const skillNames = (sRes?.skills || []).map((s) => s.name).filter(Boolean)
+    setProfileData((prev) => mergeProfileContext({ ...prev, ...local }, profile, skillNames))
+  }, [demoMode, getOnboardingData])
+
+  useEffect(() => {
+    let cancelled = false
+    ;(async () => {
+      if (demoMode) {
+        await loadContext()
+        if (!cancelled) setLoading(false)
+        return
+      }
+      setLoading(true)
+      setError('')
+      try {
+        const [assessRes] = await Promise.all([
+          careerAPI.getAssessment(),
+          loadContext(),
+        ])
+        if (!cancelled && assessRes?.assessment) setAssessment(assessRes.assessment)
+      } catch (err) {
+        if (!cancelled) {
+          setError(err?.message || 'Live AI assessment is unavailable right now — showing a profile-based estimate.')
+          await loadContext().catch(() => {})
+        }
+      } finally {
+        if (!cancelled) setLoading(false)
+      }
+    })()
+    return () => { cancelled = true }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [demoMode])
+
   const handleResync = async () => {
+    if (syncing) return
     setSyncing(true)
-    setProfileData(getOnboardingData())
-    window.setTimeout(() => setSyncing(false), 450)
+    setError('')
+    if (demoMode) {
+      await loadContext()
+      window.setTimeout(() => setSyncing(false), 450)
+      return
+    }
+    try {
+      const res = await careerAPI.refresh()
+      if (res?.assessment) setAssessment(res.assessment)
+      await loadContext()
+    } catch (err) {
+      setError(err?.message || 'Could not recalibrate right now. Please try again.')
+    } finally {
+      setSyncing(false)
+    }
   }
 
   return (
@@ -339,6 +525,13 @@ export default function CareerTwinPage() {
           </Link>
         </div>
       </motion.div>
+
+      {error && (
+        <div role="alert" className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs flex items-start gap-2">
+          <AlertTriangle size={15} className="shrink-0 mt-0.5" />
+          <span>{error}</span>
+        </div>
+      )}
 
       {/* ════════════ TOP SECTION: Central Score & Target Role ════════════ */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
@@ -436,7 +629,16 @@ export default function CareerTwinPage() {
                 <div className="flex-1 space-y-3.5 text-center sm:text-left">
                   <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-emerald-500/10 border border-emerald-500/25 text-emerald-400 text-xs font-bold">
                     <TrendingUp size={14} />
-                    <span>{analysis.sourceReady ? 'Based on your saved profile' : 'Complete your profile to personalize this score'}</span>
+                    <span>
+                      {analysis.sourceReady
+                        ? analysis.fromAI
+                          ? 'AI assessment from your saved profile'
+                          : 'Based on your saved profile'
+                        : 'Complete your profile to personalize this score'}
+                    </span>
+                    {loading && !assessment && (
+                      <span className="text-cyan-300 font-medium">· analyzing…</span>
+                    )}
                   </div>
 
                   <p className="text-xs sm:text-sm text-gray-300 leading-relaxed">
@@ -459,8 +661,16 @@ export default function CareerTwinPage() {
               </div>
 
               {/* Bottom Quick Indicator */}
-              <div className="pt-3 border-t border-gray-800 flex items-center justify-between text-2xs sm:text-xs text-gray-400">
-                <span>Assessment basis: <strong className="text-cyan-400">Profile data</strong></span>
+              <div className="pt-3 border-t border-gray-800 flex flex-wrap items-center justify-between gap-2 text-2xs sm:text-xs text-gray-400">
+                <span>
+                  Assessment basis:{' '}
+                  <strong className="text-cyan-400">{analysis.fromAI ? 'AI career analysis' : 'Profile data'}</strong>
+                  {analysis.fromAI && Number.isFinite(Number(analysis.previousScore)) && (
+                    <span className="ml-2 text-gray-500">
+                      Previous: {analysis.previousScore} · Change: {score - Number(analysis.previousScore) >= 0 ? '+' : ''}{score - Number(analysis.previousScore)}
+                    </span>
+                  )}
+                </span>
                 <Link to="/onboarding" className="text-cyan-400 hover:text-cyan-300">Update profile inputs <ArrowRight size={12} className="inline" /></Link>
               </div>
             </div>
@@ -575,7 +785,7 @@ export default function CareerTwinPage() {
             </div>
 
             <div className="flex items-center gap-2">
-              <Badge variant="cyan" dot>Profile Estimate</Badge>
+              <Badge variant="cyan" dot>{analysis.fromAI ? 'AI Assessment' : 'Profile Estimate'}</Badge>
             </div>
           </div>
 
@@ -658,15 +868,20 @@ export default function CareerTwinPage() {
                         <span className="text-2xs px-2 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 font-semibold">
                           {st.badge}
                         </span>
-                        <span className="text-sm font-extrabold text-emerald-400">{st.level}</span>
+                        {st.level && <span className="text-sm font-extrabold text-emerald-400">{st.level}</span>}
                       </div>
                     </div>
-                    <p className="text-xs text-gray-400 leading-relaxed pl-7">
-                      {st.desc}
-                    </p>
+                    {st.desc && (
+                      <p className="text-xs text-gray-400 leading-relaxed pl-7">
+                        {st.desc}
+                      </p>
+                    )}
                   </div>
                 )
               })}
+              {strengths.length === 0 && (
+                <p className="text-xs text-gray-500">No strengths identified yet — complete your profile and recalibrate.</p>
+              )}
             </div>
           </Card>
         </motion.div>
@@ -707,15 +922,20 @@ export default function CareerTwinPage() {
                         <span className="text-2xs px-2 py-0.5 rounded-full bg-rose-500/10 border border-rose-500/20 text-rose-400 font-semibold">
                           {wk.status}
                         </span>
-                        <span className="text-sm font-extrabold text-rose-400">{wk.level}</span>
+                        {wk.level && <span className="text-sm font-extrabold text-rose-400">{wk.level}</span>}
                       </div>
                     </div>
-                    <p className="text-xs text-gray-400 leading-relaxed pl-7">
-                      {wk.desc}
-                    </p>
+                    {wk.desc && (
+                      <p className="text-xs text-gray-400 leading-relaxed pl-7">
+                        {wk.desc}
+                      </p>
+                    )}
                   </div>
                 )
               })}
+              {weaknesses.length === 0 && (
+                <p className="text-xs text-gray-500">No weaknesses identified — recalibrate after updating your profile.</p>
+              )}
             </div>
           </Card>
         </motion.div>
@@ -809,13 +1029,24 @@ export default function CareerTwinPage() {
                   Your biggest current gap is {primaryGap.name} ({primaryGap.value}%).
                 </p>
                 <p className="text-gray-200 mt-2 font-normal text-sm sm:text-base leading-relaxed bg-bg-secondary/60 p-3.5 rounded-xl border border-gray-800">
-                  Your next best action is to add specific evidence for{' '}
-                  <strong className="text-white font-bold">{primaryGap.name}</strong> in your profile, then build a project that demonstrates it.
+                  {analysis.recommendations?.[0] ? (
+                    <>
+                      <strong className="text-white font-bold">Next step: </strong>
+                      {analysis.recommendations[0]}
+                    </>
+                  ) : (
+                    <>
+                      Your next best action is to add specific evidence for{' '}
+                      <strong className="text-white font-bold">{primaryGap.name}</strong> in your profile, then build a project that demonstrates it.
+                    </>
+                  )}
                 </p>
               </div>
 
               <p className="text-2xs text-gray-400">
-                Estimated from your saved onboarding profile. This is not a verified test or ATS evaluation.
+                {analysis.fromAI
+                  ? 'Generated by AI from your saved profile and skills. This is not a verified test or ATS evaluation.'
+                  : 'Estimated from your saved onboarding profile. This is not a verified test or ATS evaluation.'}
               </p>
             </div>
 

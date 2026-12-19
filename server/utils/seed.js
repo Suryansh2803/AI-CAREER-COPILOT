@@ -103,28 +103,8 @@ export async function seed(force = true) {
     ],
   });
 
-  // Create career assessment
-  await CareerAssessment.create({
-    user: user._id,
-    readinessScore: 78,
-    previousScore: 72,
-    status: 'On Track',
-    skillRadar: {
-      dsa: 85,
-      development: 78,
-      projects: 72,
-      csFundamentals: 64,
-      resume: 70,
-      communication: 68,
-    },
-    strengths: ['DSA', 'Problem Solving', 'Frontend Development'],
-    weaknesses: ['Backend Development', 'System Design', 'Cloud Services'],
-    careerGaps: [
-      { name: 'Backend Development', priority: 'Critical', description: 'Need to learn Node.js, Express, and REST API design' },
-      { name: 'System Design', priority: 'High', description: 'Study scalability patterns and distributed systems basics' },
-      { name: 'Advanced DSA', priority: 'Medium', description: 'Practice graph algorithms and dynamic programming' },
-    ],
-  });
+  // NOTE: no hardcoded CareerAssessment is seeded. Assessments are generated
+  // fresh from each user's real profile + skills via /api/career/assessment.
 
   // Create 30-day roadmap
   await Roadmap.create({

@@ -1,6 +1,34 @@
 import Job from '../models/Job.js';
+import Profile from '../models/Profile.js';
+import Skill from '../models/Skill.js';
 import asyncHandler from '../utils/asyncHandler.js';
 import { analyzeJobMatch } from '../services/jobMatchService.js';
+
+/**
+ * Build a full candidate profile (onboarding + profile + real skills +
+ * projects) so job matching isn't run against an empty profile.
+ */
+async function loadCandidate(req) {
+  const onboarding = req.user?.onboardingData || {};
+  const [profile, skills] = await Promise.all([
+    Profile.findOne({ user: req.user._id }).lean(),
+    Skill.find({ user: req.user._id }).lean(),
+  ]);
+
+  const onboardingSkills = Array.isArray(onboarding.skills) ? onboarding.skills : [];
+  const skillNames = [...new Set([...onboardingSkills, ...skills.map((s) => s.name)].filter(Boolean))];
+
+  return {
+    ...onboarding,
+    ...(profile || {}),
+    skills: skillNames,
+    dsaTopics: onboarding.dsaTopics || [],
+    dsaLevel: onboarding.dsaLevel || '',
+    dsaProblems: onboarding.dsaProblems || '',
+    certifications: onboarding.certifications || [],
+    projects: onboarding.projects || profile?.projects || [],
+  };
+}
 
 /**
  * POST /api/jobs/analyze
@@ -13,7 +41,8 @@ export const analyzeJob = asyncHandler(async (req, res) => {
     throw new Error('Job description is required.');
   }
 
-  const analysis = await analyzeJobMatch(jobDescription, req.user);
+  const candidate = await loadCandidate(req);
+  const analysis = await analyzeJobMatch(jobDescription, candidate);
 
   const job = await Job.create({
     user: req.user._id,

@@ -10,6 +10,7 @@ import {
   AlertCircle, Zap, WifiOff, Play,
 } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
+import Modal from '../components/ui/Modal'
 
 // ── Google SVG icon ───────────────────────────────────────────
 function GoogleIcon() {
@@ -89,6 +90,7 @@ export default function LoginPage() {
   const [errors,       setErrors]       = useState({})
   const [serverError,  setServerError]  = useState('')
   const [loading,      setLoading]      = useState(false)
+  const [resetOpen,    setResetOpen]    = useState(false)
 
   const setField = (field) => (e) => {
     setForm(f => ({ ...f, [field]: e.target.value }))
@@ -212,11 +214,15 @@ export default function LoginPage() {
               </div>
             </div>
 
-            {/* Google */}
-            <div className="w-full flex items-center justify-center gap-2.5 h-9 rounded-lg border border-white/[0.1] text-sm font-medium text-gray-500" aria-label="Google sign-in unavailable">
+            {/* Google sign-in button - redirects to backend OAuth endpoint */}
+            <button
+              type="button"
+              onClick={() => (window.location.href = '/api/auth/google')}
+              className="w-full flex items-center justify-center gap-2.5 h-10 rounded-lg bg-white/[0.07] hover:bg-white/[0.1] border border-white/[0.1] text-sm font-medium text-gray-200 transition-base"
+            >
               <GoogleIcon />
-              Google sign-in isn’t configured yet
-            </div>
+              Continue with Google
+            </button>
 
             {/* Email + password form */}
             <form onSubmit={handleSubmit} noValidate className="space-y-3.5">
@@ -249,7 +255,11 @@ export default function LoginPage() {
                   error={errors.password}
                 />
                 <div className="flex justify-end mt-1">
-                  <button type="button" className="text-xs text-gray-600 hover:text-gray-400 transition-base">
+                  <button
+                    type="button"
+                    onClick={() => setResetOpen(true)}
+                    className="text-xs text-gray-600 hover:text-gray-400 transition-base"
+                  >
                     Forgot password?
                   </button>
                 </div>
@@ -286,6 +296,52 @@ export default function LoginPage() {
           </p>
         </motion.div>
       </div>
+
+      <Modal
+        isOpen={resetOpen}
+        onClose={() => setResetOpen(false)}
+        title="Forgot your password?"
+        description="Password reset options for this deployment."
+        size="md"
+        footer={(
+          <>
+            <button
+              type="button"
+              onClick={() => setResetOpen(false)}
+              className="h-8 px-3 rounded-lg text-xs text-gray-400 hover:text-gray-200 hover:bg-white/[0.05] transition-base"
+            >
+              Close
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setForm({ email: 'demo@example.com', password: 'Demo@1234' })
+                setErrors({})
+                setServerError('')
+                setResetOpen(false)
+              }}
+              className="h-8 px-3 rounded-lg bg-blue-600 hover:bg-blue-500 text-xs font-semibold text-white transition-base"
+            >
+              Fill demo credentials
+            </button>
+          </>
+        )}
+      >
+        <div className="space-y-3 text-xs text-gray-400 leading-relaxed">
+          <p className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/25 text-amber-300">
+            Email-based password reset is not configured for this project, so we cannot send a reset link.
+          </p>
+          <p>
+            <strong className="text-gray-200">Exploring the app?</strong> Use the demo account{' '}
+            <span className="font-mono text-gray-300">demo@example.com</span> /{' '}
+            <span className="font-mono text-gray-300">Demo@1234</span>, or create a new free account.
+          </p>
+          <p>
+            <strong className="text-gray-200">Already have an account?</strong> If you know your current
+            password, sign in and change it from <span className="text-gray-300">Settings → Change Password</span>.
+          </p>
+        </div>
+      </Modal>
     </div>
   )
 }

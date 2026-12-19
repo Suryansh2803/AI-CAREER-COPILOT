@@ -1,10 +1,56 @@
 import { Router } from 'express';
 import { body } from 'express-validator';
-import { register, login, logout, getMe, completeOnboarding } from '../controllers/auth.controller.js';
+import passport from 'passport';
+import {
+  register,
+  login,
+  logout,
+  getMe,
+  completeOnboarding,
+  updateMe,
+  changePassword,
+  deleteAccount,
+  exportData,
+  googleAuthCallback,
+} from '../controllers/auth.controller.js';
 import { protect } from '../middleware/auth.js';
 import { validate } from '../middleware/validate.js';
 
 const router = Router();
+
+// ─── Google OAuth ───
+const googleIsConfigured = () => Boolean(
+  process.env.GOOGLE_CLIENT_ID &&
+  process.env.GOOGLE_CLIENT_SECRET
+);
+
+router.get('/google', (req, res, next) => {
+  if (!googleIsConfigured()) {
+    return res.status(503).json({
+      error: 'Google Sign-In is not configured on this server.',
+      message: 'Please contact the administrator or use email/password authentication.',
+    });
+  }
+
+  return passport.authenticate('google', {
+    scope: ['profile', 'email'],
+    prompt: 'select_account',
+  })(req, res, next);
+});
+
+router.get(
+  '/google/callback',
+  (req, res, next) => {
+    if (!googleIsConfigured()) {
+      return res.status(503).json({
+        error: 'Google Sign-In is not configured.',
+      });
+    }
+
+    return passport.authenticate('google', { session: false, failWithError: true })(req, res, next);
+  },
+  googleAuthCallback
+);
 
 router.post('/register', [
   body('name').trim().isLength({ min: 2, max: 50 }).withMessage('Name must be 2-50 characters'),
@@ -22,6 +68,10 @@ router.post('/login', [
 router.post('/logout', logout);
 
 router.get('/me', protect, getMe);
+router.put('/me', protect, updateMe);
+router.put('/password', protect, changePassword);
+router.delete('/me', protect, deleteAccount);
+router.get('/export', protect, exportData);
 
 router.put('/onboarding', protect, completeOnboarding);
 

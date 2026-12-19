@@ -14,6 +14,8 @@ const profileSchema = new mongoose.Schema({
   currentYear: String,
   college: String,
   branch: String,
+  location: String,
+  targetCompany: String,
   bio: String,
   linkedin: String,
   github: String,

@@ -1,4 +1,4 @@
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
+import { BrowserRouter, Routes, Route } from 'react-router-dom'
 
 // Layouts
 import PublicLayout from './layouts/PublicLayout'
@@ -9,6 +9,7 @@ import LandingPage from './pages/LandingPage'
 import LoginPage from './pages/LoginPage'
 import RegisterPage from './pages/RegisterPage'
 import OnboardingPage from './pages/OnboardingPage'
+import OAuthCallbackPage from './pages/OAuthCallbackPage'
 
 // Dashboard pages
 import DashboardPage from './pages/DashboardPage'
@@ -23,6 +24,7 @@ import ProgressPage from './pages/ProgressPage'
 import ProfilePage from './pages/ProfilePage'
 import SettingsPage from './pages/SettingsPage'
 import CareerSimulatorPage from './pages/CareerSimulatorPage'
+import HelpPage from './pages/HelpPage'
 
 // Utility
 import NotFoundPage from './pages/NotFoundPage'
@@ -61,7 +63,11 @@ export default function App() {
           <Route path="/progress" element={<ProgressPage />} />
           <Route path="/profile" element={<ProfilePage />} />
           <Route path="/settings" element={<SettingsPage />} />
+          <Route path="/help" element={<HelpPage />} />
         </Route>
+
+        {/* ─── Auth Callbacks ─── */}
+        <Route path="/auth/google/callback" element={<OAuthCallbackPage />} />
 
         {/* ─── Fallbacks ─── */}
         <Route path="/404" element={<NotFoundPage />} />

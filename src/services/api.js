@@ -133,6 +133,24 @@ export const authAPI = {
   getMe: () =>
     api.get('/auth/me'),
 
+  getMeWithToken: (token) =>
+    api.get('/auth/me').then(() => {
+      api.setToken(token)
+      return api.get('/auth/me')
+    }),
+
+  updateMe: (data) =>
+    api.put('/auth/me', data),
+
+  changePassword: (currentPassword, newPassword) =>
+    api.put('/auth/password', { currentPassword, newPassword }),
+
+  deleteAccount: () =>
+    api.delete('/auth/me'),
+
+  exportData: () =>
+    api.get('/auth/export'),
+
   completeOnboarding: (data) =>
     api.put('/auth/onboarding', data),
 };
@@ -162,6 +180,9 @@ export const skillsAPI = {
 
   update: (id, data) =>
     api.put(`/skills/${id}`, data),
+
+  remove: (id) =>
+    api.delete(`/skills/${id}`),
 
   getGaps: () =>
     api.get('/skills/gaps'),

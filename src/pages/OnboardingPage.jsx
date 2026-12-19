@@ -18,20 +18,19 @@ import {
   UploadCloud,
   Sparkles,
   Bot,
-  Zap,
-  ExternalLink,
+  AlertCircle,
   ShieldCheck,
   TrendingUp,
   Clock,
   Compass,
 } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
+import { profileAPI, skillsAPI } from '../services/api'
 import Button from '../components/ui/Button'
 import Input from '../components/ui/Input'
 import Select from '../components/ui/Select'
 import Textarea from '../components/ui/Textarea'
 import Card from '../components/ui/Card'
-import Badge from '../components/ui/Badge'
 
 // ── Step Configurations ──────────────────────────────────────
 const STEPS = [
@@ -119,11 +118,20 @@ const GRADUATION_YEARS = [
 
 export default function OnboardingPage() {
   const navigate = useNavigate()
-  const { user, saveOnboardingData, markOnboardingDone, getOnboardingData } = useAuth()
+  const {
+    user,
+    loading: authLoading,
+    demoMode,
+    saveOnboardingData,
+    markOnboardingDone,
+    getOnboardingData,
+  } = useAuth()
 
   // ── Form State ──────────────────────────────────────────────
   const [currentStep, setCurrentStep] = useState(1)
   const [isCompleted, setIsCompleted] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [saveError, setSaveError] = useState('')
   const [errors, setErrors] = useState({})
   const [customSkillInput, setCustomSkillInput] = useState('')
   const [resumeFile, setResumeFile] = useState(null)
@@ -181,19 +189,63 @@ export default function OnboardingPage() {
     resumeFileSize: '',
   })
 
-  // Hydrate from stored onboarding if present
+  // Redirect unauthenticated visitors to login (the wizard edits account data)
   useEffect(() => {
+    if (!authLoading && !user) {
+      navigate('/login', { replace: true, state: { from: '/onboarding' } })
+    }
+  }, [authLoading, user, navigate])
+
+  // Hydrate from stored onboarding + backend profile/skills so `/onboarding`
+  // doubles as a profile editor for returning users.
+  useEffect(() => {
+    let cancelled = false
     const saved = getOnboardingData()
     if (saved && Object.keys(saved).length > 0) {
       setFormData((prev) => ({
         ...prev,
         ...saved,
+        year: saved.year || saved.currentYear || prev.year,
         name: saved.name || user?.name || prev.name,
       }))
     } else if (user?.name) {
       setFormData((prev) => ({ ...prev, name: user.name }))
     }
-  }, [user, getOnboardingData])
+
+    if (!user || demoMode) return undefined
+
+    ;(async () => {
+      try {
+        const [profileRes, skillsRes] = await Promise.all([
+          profileAPI.get().catch(() => null),
+          skillsAPI.getAll().catch(() => null),
+        ])
+        if (cancelled) return
+        const profile = profileRes?.profile || {}
+        const skills = (skillsRes?.skills || []).map((s) => s.name).filter(Boolean)
+        setFormData((prev) => {
+          const next = { ...prev }
+          for (const key of ['targetRole', 'targetCompany', 'college', 'branch']) {
+            if (!next[key] && profile[key]) next[key] = profile[key]
+          }
+          if (profile.currentYear) next.year = profile.currentYear
+          if (skills.length) next.skills = skills
+          return next
+        })
+      } catch (_) {
+        // Non-fatal: local onboarding cache is still usable
+      }
+    })()
+
+    return () => { cancelled = true }
+  }, [user, demoMode, getOnboardingData])
+
+  // Keep `year` and `currentYear` aligned before persisting
+  useEffect(() => {
+    if (formData.year && formData.currentYear !== formData.year) {
+      setFormData((prev) => ({ ...prev, currentYear: prev.year }))
+    }
+  }, [formData.year, formData.currentYear])
 
   // ── Handlers ────────────────────────────────────────────────
   const updateField = (field, val) => {
@@ -386,14 +438,24 @@ export default function OnboardingPage() {
     }
   }
 
-  const handleComplete = () => {
+  const handleComplete = async () => {
+    if (saving) return
+    setSaving(true)
+    setSaveError('')
     saveOnboardingData(formData)
-    markOnboardingDone()
-    setIsCompleted(true)
+    try {
+      await markOnboardingDone()
+      setIsCompleted(true)
+      window.scrollTo({ top: 0, behavior: 'smooth' })
+    } catch (err) {
+      setSaveError(err?.message || 'Could not save your profile. Please try again.')
+    } finally {
+      setSaving(false)
+    }
   }
 
   const handleFinishToDashboard = () => {
-    navigate('/dashboard')
+    navigate('/career-twin')
   }
 
   const progressPercent = Math.round((currentStep / STEPS.length) * 100)
@@ -465,18 +527,17 @@ export default function OnboardingPage() {
                     <TrendingUp size={15} className="text-emerald-400" />
                   </div>
                   <div className="flex items-baseline gap-2">
-                    <p className="text-2xl font-extrabold text-emerald-400">78%</p>
-                    <span className="text-2xs text-emerald-500 font-medium">+14% post-onboarding</span>
+                    <p className="text-lg font-extrabold text-emerald-400">Ready to assess</p>
                   </div>
-                  <p className="text-xs text-gray-400 mt-1">High Placement Probability</p>
+                  <p className="text-xs text-gray-400 mt-1">Calculated in Career Twin from your real profile</p>
                 </div>
 
                 <div className="p-4 rounded-xl bg-bg-secondary/70 border border-gray-700/60 flex flex-col justify-between">
                   <div className="flex items-center justify-between mb-2">
-                    <span className="text-2xs uppercase tracking-wider text-gray-500 font-bold">Adaptive Roadmap</span>
+                    <span className="text-2xs uppercase tracking-wider text-gray-500 font-bold">Personalized Roadmap</span>
                     <Clock size={15} className="text-purple-400" />
                   </div>
-                  <p className="text-sm font-bold text-white">90-Day Sprint</p>
+                  <p className="text-sm font-bold text-white">30-Day Sprint</p>
                   <p className="text-xs text-gray-400 mt-1">Target: {formData.graduationYear} Batch</p>
                 </div>
               </div>
@@ -1127,6 +1188,15 @@ export default function OnboardingPage() {
         </AnimatePresence>
 
         {/* ── Card Footer Actions ── */}
+        {saveError && (
+          <div
+            role="alert"
+            className="mt-6 mb-2 p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-red-300 text-xs flex items-start gap-2"
+          >
+            <AlertCircle size={15} className="shrink-0 mt-0.5" />
+            <span>{saveError}</span>
+          </div>
+        )}
         <div className="flex items-center justify-between pt-8 mt-6 border-t border-gray-800">
           <div>
             {currentStep > 1 && (
@@ -1135,6 +1205,7 @@ export default function OnboardingPage() {
                 variant="outline"
                 size="md"
                 onClick={handleBack}
+                disabled={saving}
                 className="flex items-center gap-2"
               >
                 <ArrowLeft size={16} /> Back
@@ -1149,6 +1220,7 @@ export default function OnboardingPage() {
                 variant="ghost"
                 size="md"
                 onClick={handleSkip}
+                disabled={saving}
                 className="text-gray-400 hover:text-white"
               >
                 Skip for now
@@ -1160,9 +1232,16 @@ export default function OnboardingPage() {
               variant="primary"
               size="md"
               onClick={handleNext}
+              disabled={saving}
               className="flex items-center gap-2 shadow-glow-cyan"
             >
-              <span>{currentStep === STEPS.length ? 'Finish & Generate Twin' : 'Continue'}</span>
+              <span>
+                {saving
+                  ? 'Saving profile…'
+                  : currentStep === STEPS.length
+                  ? 'Finish & Generate Twin'
+                  : 'Continue'}
+              </span>
               <ArrowRight size={16} />
             </Button>
           </div>

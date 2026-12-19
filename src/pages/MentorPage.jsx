@@ -1,5 +1,5 @@
-import { useState, useRef, useEffect } from 'react'
-import { motion, AnimatePresence } from 'framer-motion'
+import { useState, useRef, useEffect, useCallback } from 'react'
+import { motion } from 'framer-motion'
 import { Link } from 'react-router-dom'
 import {
   Bot,
@@ -7,101 +7,290 @@ import {
   Sparkles,
   User,
   ArrowRight,
-  Target,
   Calendar,
-  Layers,
-  Code2,
-  Cpu,
-  FileText,
-  Briefcase,
-  HelpCircle,
   RotateCcw,
-  ShieldCheck,
-  Check,
-  Sliders,
+  Target,
 } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import Card from '../components/ui/Card'
 import Badge from '../components/ui/Badge'
 import Button from '../components/ui/Button'
-import { mentorAPI } from '../services/api'
+import { mentorAPI, careerAPI, profileAPI, skillsAPI } from '../services/api'
+import { scoreProfile } from './CareerTwinPage'
 
-// ── Suggested Prompt Chips from Requirements ───────────────────
-const SUGGESTED_QUESTIONS = [
-  'What should I study today?',
-  'Am I ready for an SDE internship?',
-  'What skill should I learn next?',
-  'Review my project.',
-  'How can I improve my resume?',
-]
+const CHAT_KEY_PREFIX = 'acc_mentor_chat_'
 
-// ── Context-Aware Mock AI Knowledge Base ───────────────────────
-const MOCK_ANSWERS = {
-  'What should I study today?': `Based on your digital twin (78/100 Readiness) and target SDE role at Amazon, your highest leverage task today is:
-
-1. **Backend Development (60 mins):** Implement JWT authentication middleware in Express. This directly addresses your #1 Critical Gap.
-2. **DSA Reinforcement (30 mins):** Solve 1 LeetCode Medium on Binary Tree Inversion to maintain your 85% algorithmic score.
-3. **Quick Revision (15 mins):** Review B+ Tree vs Hash Index trade-offs for relational DBMS.
-
-Would you like me to add these directly to your **Daily Planner**?`,
-
-  'Am I ready for an SDE internship?': `Here is your honest placement readiness breakdown:
-
-- **Algorithmic Preparation (85%):** **YES.** You comfortably exceed the cutoff for online coding assessments (OA) in C++ and DSA.
-- **Academic Standing (CGPA 8.6+):** **YES.** Fully qualified for campus placement shortlists.
-- **Backend Architecture (50%):** **NOT YET.** Tier-1 tech interviews will evaluate practical API design and concurrency.
-- **Current Job Match:** **84% fit for Amazon SDE-1.**
-
-**Verdict:** You are 3 to 4 weeks of structured backend practice away from being top-bracket interview ready. Follow Week 2 and Week 3 of your 30-Day Roadmap!`,
-
-  'What skill should I learn next?': `Looking at your Skill Radar and Career Gaps:
-
-**Priority 1: Node.js + Express REST APIs.**
-You currently have a 30% deficit in backend services compared to SDE hiring benchmarks. Mastering Express request lifecycles, custom middleware, and error handling will grant an estimated **+5.5 Readiness Points**.
-
-**Priority 2: System Design Foundations.**
-Learn caching layers (Redis) and database sharding. Amazon SDE-1 loops increasingly test scalability trade-offs.`,
-
-  'Review my project.': `Reviewing your **"Distributed Task Queue & Expense Splitter"** projects:
-
-**Strengths:**
-- Clean algorithmic minimization of settlement debts using graph reduction.
-- Strong separation between frontend React state and asynchronous jobs.
-
-**Areas to Improve for Resume & Interviews:**
-1. **Add Metrics:** Quantify transaction settlement reduction (e.g., *"Reduced redundant transactions by 65%"*).
-2. **Add Production Tooling:** Introduce Redis caching for active task queries and Dockerize the deployment.
-3. **API Documentation:** Generate a Swagger OpenAPI spec to show professional backend standards.`,
-
-  'How can I improve my resume?': `Your resume scored **76/100 (ATS Certified)**. Here are the 3 fastest ways to lift it to **88+**:
-
-1. **Apply the Google XYZ Formula:** Replace passive lines like *"Made an expense splitter"* with *"Developed a smart expense-splitting application that minimizes settlement transactions using an optimized algorithm."*
-2. **Inject Missing Keywords:** Add \`Node.js\`, \`REST API\`, \`System Design\`, \`Docker\`, and \`AWS (S3/EC2)\` to your Skills section.
-3. **Quantify Outcomes:** Add metrics on API response latency, database queries optimized, or user volume.`,
+function readJSON(key, fallback) {
+  try {
+    const raw = localStorage.getItem(key)
+    return raw ? JSON.parse(raw) : fallback
+  } catch (_) {
+    return fallback
+  }
 }
 
-const DEFAULT_AI_REPLY = `I've analyzed your career profile against SDE requirements at top tier tech firms. Your core foundation in DSA (85%) is exceptional, but your immediate growth area is hands-on backend development and system design. 
+function buildSuggestions(role) {
+  const cleanRole = String(role || '').trim()
+  return [
+    'What should I study today?',
+    cleanRole ? `Am I ready for a ${cleanRole} role?` : 'Am I ready for an SDE internship?',
+    'What skill should I learn next?',
+    'Review my project.',
+    'How can I improve my resume?',
+  ]
+}
 
-How can I assist you with your learning roadmap, interview practice, or resume today?`
-
-export default function MentorPage() {
-  const { user } = useAuth()
-  const messagesEndRef = useRef(null)
-
-  // ── Conversation State ───────────────────────────────────────
-  const [messages, setMessages] = useState([
-    {
-      id: 'msg-1',
-      sender: 'mentor',
-      text: `Hello ${user?.name ? user.name.split(' ')[0] : 'Suryansh'}! I am your AI Career Mentor. I'm actively tracking your Career Twin readiness (78/100), verified DSA strengths, and target goal of SDE at Amazon.
+function initialGreeting(user) {
+  return {
+    id: 'msg-init',
+    sender: 'mentor',
+    text: `Hello ${user?.name ? user.name.split(' ')[0] : 'there'}! I am your AI Career Mentor. I use your saved profile, real skills and latest career assessment to give personalized advice.
 
 How can I accelerate your placement journey today?`,
-      time: 'Just now',
-    },
-  ])
+    time: 'Just now',
+  }
+}
 
+function loadSavedMessages(userKey, user) {
+  const saved = readJSON(`${CHAT_KEY_PREFIX}${userKey}`, null)
+  if (
+    Array.isArray(saved) &&
+    saved.length > 0 &&
+    saved.every((m) => m && (m.sender === 'user' || m.sender === 'mentor') && typeof m.text === 'string')
+  ) {
+    return saved
+  }
+  return [initialGreeting(user)]
+}
+
+function readDemoProfile(onboarding) {
+  const demoProfile = readJSON('acc_demo_profile', {}) || {}
+  const demoSavedSkills = readJSON('acc_demo_skills', null)
+  const profile = {
+    ...onboarding,
+    ...demoProfile,
+    targetRole: demoProfile.targetRole || onboarding.targetRole || '',
+    targetCompany: demoProfile.targetCompany || onboarding.targetCompany || '',
+  }
+  if (Array.isArray(demoSavedSkills) && demoSavedSkills.length > 0) {
+    profile.skills = demoSavedSkills.map((s) => (typeof s === 'string' ? s : s?.name)).filter(Boolean)
+  }
+  return profile
+}
+
+function buildLocalContext(profile, assessment) {
+  const localAnalysis = scoreProfile(profile)
+  const radar = assessment?.skillRadar || {
+    dsa: localAnalysis.radarSkills[0]?.value,
+    development: localAnalysis.radarSkills[1]?.value,
+    projects: localAnalysis.radarSkills[2]?.value,
+    csFundamentals: localAnalysis.radarSkills[3]?.value,
+    resume: localAnalysis.radarSkills[4]?.value,
+    communication: localAnalysis.radarSkills[5]?.value,
+  }
+  const assessmentGaps = (assessment?.careerGaps || []).map((g) => (typeof g === 'string' ? g : g?.name)).filter(Boolean)
+  const strengths = assessment?.strengths?.length ? assessment.strengths : localAnalysis.strengths.map((s) => s.title)
+  const weaknesses = assessment?.weaknesses?.length ? assessment.weaknesses : localAnalysis.weaknesses.map((w) => w.title)
+
+  return {
+    targetRole: profile.targetRole || '',
+    targetCompany: profile.targetCompany || '',
+    readinessScore: assessment?.readinessScore ?? localAnalysis.score,
+    atsScore: radar.resume ?? null,
+    topStrength: strengths[0] || '',
+    topGap: weaknesses[0] || assessmentGaps[0] || localAnalysis.careerGaps[0]?.title || '',
+    profile,
+    assessment: assessment || {
+      readinessScore: localAnalysis.score,
+      status: localAnalysis.status,
+      strengths,
+      weaknesses,
+      careerGaps: localAnalysis.careerGaps.map((g) => ({ name: g.title, priority: g.priority })),
+    },
+    skills: (profile.skills || []).filter(Boolean),
+  }
+}
+
+function localMentorReply(query, ctx, { offline = false, demo = false } = {}) {
+  const q = query.toLowerCase()
+  const profile = ctx.profile || {}
+  const role = ctx.targetRole || 'your target role'
+  const company = ctx.targetCompany
+  const projects = (Array.isArray(profile.projects) ? profile.projects : []).filter(
+    (p) => p && (p.name || p.description)
+  )
+  const skills = (ctx.skills || []).filter(Boolean)
+  const gaps = (ctx.assessment?.careerGaps || [])
+    .map((g) => (typeof g === 'string' ? g : g?.name))
+    .filter(Boolean)
+  const weaknesses = (ctx.assessment?.weaknesses || []).filter(Boolean)
+  const topGap = gaps[0] || weaknesses[0] || ctx.topGap
+  const note = offline
+    ? "I couldn't reach the live AI service, so here is guidance built from your saved profile:\n\n"
+    : demo
+      ? 'Demo guidance based on your sample profile:\n\n'
+      : ''
+  let body
+
+  if (/study|today|plan|schedule|routine/.test(q)) {
+    body = `**Today's focus for ${role}${company ? ` at ${company}` : ''}**
+
+1. **Close your top gap first** — ${topGap ? `spend one focused block on **${topGap}** and write down what you built or learned.` : 'open Career Twin to see your biggest gap, then study that area first.'}
+2. **Keep DSA warm** — solve 1–2 timed problems and review the approach you missed.
+3. **Make it concrete** — end the session with one small deliverable (a commit, a README update, or notes you can explain in an interview).
+
+Open the **Daily Planner** and choose your available hours — it will build a task list for today and track your XP automatically.`
+  } else if (/ready|readiness|internship|job|hire|placement|interview ready/.test(q)) {
+    const score = ctx.readinessScore
+    const status = ctx.assessment?.status
+    if (Number.isFinite(Number(score))) {
+      body = `Your current readiness estimate is **${Number(score)}/100**${status ? ` (${status})` : ''} for **${role}**${company ? ` at ${company}` : ''}.
+
+- **Strongest area:** ${ctx.topStrength || 'not enough profile evidence yet'}
+- **Biggest bottleneck:** ${topGap || 'add more skills and projects to surface one'}
+- **Resume signal:** ${ctx.atsScore != null ? `${Math.round(Number(ctx.atsScore))}/100` : 'not assessed yet'}
+
+${Number(score) >= 75
+        ? 'You are in a solid range — keep applying while strengthening your weakest area and practicing mock interviews.'
+        : 'Focus on your top gap for the next few weeks, add one portfolio project that proves it, and run a mock interview before applying broadly.'}`
+    } else {
+      body = `I don't have a generated Career Twin assessment yet, so I can't give you an honest readiness score. Open **Career Twin** and click **Recalibrate from profile** — it will score your DSA, development, projects, CS fundamentals, resume and communication from your saved profile.`
+    }
+  } else if (/resume|cv|ats/.test(q)) {
+    body = `**Resume next steps for ${role}**
+${profile.resumeFileName ? `- Your profile lists **${profile.resumeFileName}** — run it through the Resume Analyzer for a real ATS-style breakdown.` : '- No resume is listed in your profile yet. Add it in your profile and analyze it in the Resume Analyzer.'}
+- Start every bullet with an action verb and include a measurable result (latency, users, time saved, rank, score).
+- Mirror 6–10 keywords from a real job description for **${role}** in your skills and project bullets.
+- Link your GitHub and live demo so recruiters can verify the work.
+
+Use **Resume Analyzer** to paste or upload your resume and get specific fixes.`
+  } else if (/project|portfolio|github/.test(q)) {
+    if (projects.length > 0) {
+      const lines = projects.slice(0, 4).map((p, i) => {
+        const name = p.name || p.title || `Project ${i + 1}`
+        const desc = p.description ? ` — ${String(p.description).slice(0, 140)}` : ' — no description yet'
+        const stack = p.techStack ? ` (${p.techStack})` : ''
+        return `${i + 1}. **${name}**${stack}${desc}`
+      })
+      body = `**Quick review of the projects in your profile**
+
+${lines.join('\n')}
+
+To make these stronger for **${role}**:
+- Add a clear problem → approach → result line for each project.
+- Quantify an outcome (users, speedup, accuracy, load time) if possible.
+- Deploy a live demo and write a README with architecture decisions and screenshots.
+- Be ready to explain one hard tradeoff or bug from each project in interviews.`
+    } else {
+      body = `No projects are listed in your profile yet. For **${role}**, one complete project beats several half-finished ones:
+
+1. Pick a real user problem and write a one-line spec.
+2. Build an end-to-end MVP with authentication, a database and a clean UI/API.
+3. Deploy it and add a README with screenshots, setup steps and tradeoffs.
+
+Add it in your **Profile** or onboarding so the roadmap and Career Twin can account for it.`
+    }
+  } else if (/\bdsa\b|algorithm|leetcode|data structure/.test(q)) {
+    body = `**DSA plan for ${role}**
+- Current profile signal: ${profile.dsaLevel || 'level not set'}${profile.dsaProblems ? `, ${profile.dsaProblems}` : ''}.
+- Practice by pattern, not random problems: arrays/hashing → trees → graphs → dynamic programming.
+- For each problem, state the brute force, then optimize and explain time/space complexity out loud.
+- Use the **Daily Planner** to schedule timed sets and the **Career Roadmap** for a phased plan.`
+  } else if (/skill|learn next|next skill|improve|weak|gap/.test(q)) {
+    body = `**What to focus on next for ${role}**
+
+${topGap ? `1. **Priority gap: ${topGap}** — build one small project or study module that proves this skill.` : '1. **Find your gap** — recalibrate Career Twin to see which of the six dimensions is lowest.'}
+2. **Your current skills on file:** ${skills.length ? skills.slice(0, 12).join(', ') : 'none listed yet — add them in your profile so advice is specific'}.
+3. **Proof over certificates:** turn the skill into a deployed feature, then add it to your profile and resume.
+
+Ask me to “review my project” once you have a concrete idea and I will help shape it.`
+  } else if (/interview|mock|behavioral|star/.test(q)) {
+    body = `**Interview preparation for ${role}**
+- Run a **Mock Interview** session to practice role-specific questions and get structured feedback.
+- Prepare 3 STAR stories (conflict, failure, impact) with concrete metrics.
+- Practice explaining your top project in 90 seconds: problem, architecture, tradeoff, result.
+- Revisit any question you score low on and retry it after targeted study.`
+  } else if (/roadmap|phase|milestone/.test(q)) {
+    body = `Your **Career Roadmap** is generated from your target role, skills and gaps. Open it to see phased tasks, resources, project ideas and milestones — check off tasks there to earn XP and update your progress automatically.`
+  } else {
+    body = `Here is a snapshot I'm working from:
+
+- **Target role:** ${role}${company ? ` at ${company}` : ''}
+- **Readiness estimate:** ${Number.isFinite(Number(ctx.readinessScore)) ? `${Number(ctx.readinessScore)}/100` : 'not assessed yet'}
+- **Top strength:** ${ctx.topStrength || 'add skills and projects to surface one'}
+- **Top bottleneck:** ${topGap || 'recalibrate Career Twin to identify it'}
+- **Skills on file:** ${skills.length ? skills.slice(0, 8).join(', ') : 'none yet'}
+
+Ask me one of the suggested questions, or tell me a specific role, project or deadline and I'll give you a concrete next step.`
+  }
+
+  return `${note}${body}`
+}
+
+export default function MentorPage() {
+  const { user, demoMode, getOnboardingData } = useAuth()
+  const messagesEndRef = useRef(null)
+  const userKey = user?.id || user?._id || user?.email || 'guest'
+
+  // ── Conversation State (persisted per account) ───────────────
+  const [messages, setMessages] = useState(() => loadSavedMessages(userKey, user))
   const [inputMessage, setInputMessage] = useState('')
   const [isTyping, setIsTyping] = useState(false)
+  const [suggestions, setSuggestions] = useState(() => buildSuggestions(getOnboardingData()?.targetRole))
+
+  // Real career context for the sidebar (no fabricated numbers)
+  const [ctx, setCtx] = useState(null)
+
+  useEffect(() => {
+    try {
+      const trimmed = messages.slice(-40)
+      localStorage.setItem(`${CHAT_KEY_PREFIX}${userKey}`, JSON.stringify(trimmed))
+    } catch (_) {
+      // Storage may be unavailable — conversation still works in memory.
+    }
+  }, [messages, userKey])
+
+  useEffect(() => {
+    let cancelled = false
+    const onboarding = getOnboardingData() || {}
+
+    if (demoMode) {
+      const profile = readDemoProfile(onboarding)
+      setCtx(buildLocalContext(profile, null))
+      setSuggestions(buildSuggestions(profile.targetRole))
+      return undefined
+    }
+
+    Promise.allSettled([
+      careerAPI.getAssessment(),
+      profileAPI.get(),
+      skillsAPI.getAll(),
+      mentorAPI.getSuggestions(),
+    ]).then(([assessmentR, profileR, skillsR, suggestionsR]) => {
+      if (cancelled) return
+      const assessment = assessmentR.status === 'fulfilled' ? assessmentR.value?.assessment : null
+      const apiProfile = profileR.status === 'fulfilled' ? profileR.value?.profile : null
+      const apiSkills = skillsR.status === 'fulfilled'
+        ? (skillsR.value?.skills || []).map((s) => s.name).filter(Boolean)
+        : []
+      const mergedProfile = {
+        ...onboarding,
+        ...Object.fromEntries(
+          Object.entries(apiProfile || {}).filter(([, v]) => v !== undefined && v !== null && v !== '')
+        ),
+        skills: apiSkills.length ? apiSkills : (onboarding.skills || []),
+      }
+      setCtx(buildLocalContext(mergedProfile, assessment))
+      const nextSuggestions = suggestionsR.status === 'fulfilled' ? suggestionsR.value?.suggestions : null
+      if (Array.isArray(nextSuggestions) && nextSuggestions.length) {
+        setSuggestions(nextSuggestions)
+      } else {
+        setSuggestions(buildSuggestions(mergedProfile.targetRole))
+      }
+    })
+
+    return () => { cancelled = true }
+  }, [demoMode, getOnboardingData, user])
 
   const scrollToBottom = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
@@ -111,57 +300,77 @@ How can I accelerate your placement journey today?`,
     scrollToBottom()
   }, [messages, isTyping])
 
-  const handleSendMessage = async (textToSend) => {
+  const handleSendMessage = useCallback(async (textToSend) => {
     const query = (textToSend || inputMessage).trim()
-    if (!query) return
+    if (!query || isTyping) return
 
-    const userMsg = {
-      id: `usr-${Date.now()}`,
-      sender: 'user',
-      text: query,
-      time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-    }
-
+    const now = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    const userMsg = { id: `usr-${Date.now()}`, sender: 'user', text: query, time: now }
     setMessages((prev) => [...prev, userMsg])
     if (!textToSend) setInputMessage('')
     setIsTyping(true)
 
+    const localFallback = (offline) => {
+      const onboarding = getOnboardingData() || {}
+      const baseCtx = ctx || buildLocalContext(
+        demoMode ? readDemoProfile(onboarding) : onboarding,
+        null
+      )
+      return localMentorReply(query, baseCtx, { offline, demo: demoMode })
+    }
+
+    if (demoMode) {
+      const replyText = localFallback(false)
+      window.setTimeout(() => {
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `ai-${Date.now()}`,
+            sender: 'mentor',
+            text: replyText,
+            time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+          },
+        ])
+        setIsTyping(false)
+      }, 350)
+      return
+    }
+
     try {
       const res = await mentorAPI.chat(query)
-      const replyText = res?.response?.message || DEFAULT_AI_REPLY
-      const aiMsg = {
-        id: `ai-${Date.now()}`,
-        sender: 'mentor',
-        text: replyText,
-        time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-      }
-      setMessages((prev) => [...prev, aiMsg])
-    } catch (_) {
-      const matchedKey = Object.keys(MOCK_ANSWERS).find(
-        (k) => k.toLowerCase() === query.toLowerCase()
-      )
-      const replyText = matchedKey ? MOCK_ANSWERS[matchedKey] : DEFAULT_AI_REPLY
-      const aiMsg = {
-        id: `ai-${Date.now()}`,
-        sender: 'mentor',
-        text: replyText,
-        time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-      }
-      setMessages((prev) => [...prev, aiMsg])
+      const replyText = res?.response?.message || 'I received an empty response. Please try rephrasing your question.'
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `ai-${Date.now()}`,
+          sender: 'mentor',
+          text: replyText,
+          time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        },
+      ])
+    } catch (err) {
+      // Service unavailable — give honest, profile-grounded local guidance.
+      const offline = !err?.status || err?.status === 0 || err?.status >= 500
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `ai-${Date.now()}`,
+          sender: 'mentor',
+          text: offline
+            ? localFallback(true)
+            : (err?.message || "I couldn't reach the AI mentor service right now. Please try again."),
+          time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        },
+      ])
     } finally {
       setIsTyping(false)
     }
-  }
+  }, [ctx, demoMode, getOnboardingData, inputMessage, isTyping])
 
   const handleResetChat = () => {
-    setMessages([
-      {
-        id: 'msg-init',
-        sender: 'mentor',
-        text: `Session refreshed. I have your full career profile loaded. What would you like to explore?`,
-        time: 'Just now',
-      },
-    ])
+    const reset = initialGreeting(user)
+    setMessages([reset])
+    setInputMessage('')
   }
 
   return (
@@ -182,7 +391,7 @@ How can I accelerate your placement journey today?`,
             AI Career Mentor
           </h1>
           <p className="text-gray-400 text-sm sm:text-base mt-1">
-            Personalized career advice deeply grounded in your real-time skills, gaps, and dream roles.
+            Personalized career advice grounded in your saved skills, projects, gaps and target role.
           </p>
         </div>
 
@@ -209,44 +418,49 @@ How can I accelerate your placement journey today?`,
               <span className="text-2xs font-extrabold uppercase tracking-wider text-cyan-400">
                 Active Candidate Context
               </span>
-              <Badge variant="cyan" dot>Synchronized</Badge>
+              <Badge variant="cyan" dot>{demoMode ? 'Demo profile' : ctx ? 'Synchronized' : 'Loading'}</Badge>
             </div>
 
             {/* Profile Snapshot */}
             <div className="p-3.5 rounded-xl bg-bg-secondary/80 border border-gray-800 space-y-2">
-              <div className="flex items-center justify-between text-xs">
+              <div className="flex items-center justify-between gap-2 text-xs">
                 <span className="text-gray-400">Target Role</span>
-                <strong className="text-white">SDE (Software Dev)</strong>
+                <strong className="text-white text-right">{ctx?.targetRole || 'Not set'}</strong>
               </div>
-              <div className="flex items-center justify-between text-xs">
-                <span className="text-gray-400">Dream Company</span>
-                <strong className="text-purple-300">Amazon</strong>
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span className="text-gray-400">Target Company</span>
+                <strong className="text-purple-300 text-right">{ctx?.targetCompany || 'Not set'}</strong>
               </div>
               <div className="flex items-center justify-between text-xs">
                 <span className="text-gray-400">Career Readiness</span>
-                <strong className="text-emerald-400 font-mono">78 / 100</strong>
+                <strong className="text-emerald-400 font-mono">{ctx?.readinessScore != null ? `${Math.round(Number(ctx.readinessScore))} / 100` : '—'}</strong>
               </div>
               <div className="flex items-center justify-between text-xs">
-                <span className="text-gray-400">ATS Score</span>
-                <strong className="text-cyan-400 font-mono">76 / 100</strong>
+                <span className="text-gray-400">Resume Signal</span>
+                <strong className="text-cyan-400 font-mono">{ctx?.atsScore != null ? `${Math.round(Number(ctx.atsScore))} / 100` : '—'}</strong>
               </div>
             </div>
 
             {/* Strength vs Bottleneck */}
             <div className="space-y-2 text-xs">
-              <div className="p-2.5 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-emerald-300 flex items-center justify-between">
-                <span>Top Strength:</span>
-                <strong className="font-bold">DSA (85%)</strong>
+              <div className="p-2.5 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-emerald-300 flex items-center justify-between gap-2">
+                <span className="shrink-0">Top Strength:</span>
+                <strong className="font-bold text-right line-clamp-2">{ctx?.topStrength || '—'}</strong>
               </div>
-              <div className="p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/20 text-rose-300 flex items-center justify-between">
-                <span>Top Bottleneck:</span>
-                <strong className="font-bold">Backend Dev (28%)</strong>
+              <div className="p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/20 text-rose-300 flex items-center justify-between gap-2">
+                <span className="shrink-0">Top Bottleneck:</span>
+                <strong className="font-bold text-right line-clamp-2">{ctx?.topGap || '—'}</strong>
               </div>
             </div>
 
             <p className="text-2xs text-gray-500 leading-relaxed">
-              Every mentor recommendation dynamically adapts to your verified LeetCode progress, project repos, and roadmap achievements.
+              {demoMode
+                ? 'Demo mode: replies use local guidance built from your sample profile and saved preferences.'
+                : 'Mentor replies adapt to your saved profile, real skills, projects and latest career assessment. Conversation history is stored in this browser.'}
             </p>
+            <Link to="/profile" className="inline-flex items-center gap-1 text-2xs text-cyan-400 hover:text-cyan-300 font-medium">
+              <Target size={12} /> Update your profile context <ArrowRight size={11} />
+            </Link>
           </Card>
 
           {/* Quick Prompts Panel */}
@@ -258,12 +472,13 @@ How can I accelerate your placement journey today?`,
             </div>
 
             <div className="space-y-2">
-              {SUGGESTED_QUESTIONS.map((q) => (
+              {suggestions.map((q) => (
                 <button
                   key={q}
                   type="button"
+                  disabled={isTyping}
                   onClick={() => handleSendMessage(q)}
-                  className="w-full text-left p-2.5 rounded-xl bg-bg-secondary hover:bg-cyan-500/10 border border-gray-800 hover:border-cyan-500/40 text-xs text-gray-300 hover:text-cyan-300 transition-all cursor-pointer flex items-center justify-between group"
+                  className="w-full text-left p-2.5 rounded-xl bg-bg-secondary hover:bg-cyan-500/10 border border-gray-800 hover:border-cyan-500/40 text-xs text-gray-300 hover:text-cyan-300 transition-all cursor-pointer flex items-center justify-between gap-2 group disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   <span className="line-clamp-1">{q}</span>
                   <ArrowRight size={13} className="opacity-0 group-hover:opacity-100 text-cyan-400 transition-opacity shrink-0" />
@@ -285,9 +500,11 @@ How can I accelerate your placement journey today?`,
                 <div>
                   <h3 className="text-sm font-bold text-white flex items-center gap-2">
                     AI Mentor Copilot
-                    <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
+                    <span className={`h-2 w-2 rounded-full ${demoMode ? 'bg-amber-400' : 'bg-emerald-400 animate-pulse'}`} />
                   </h3>
-                  <p className="text-2xs text-gray-400">Trained on FAANG & Tier-1 Hiring Rubrics</p>
+                  <p className="text-2xs text-gray-400">
+                    {demoMode ? 'Local demo guidance' : 'Grounded in your profile & career assessment'}
+                  </p>
                 </div>
               </div>
 
@@ -296,6 +513,7 @@ How can I accelerate your placement journey today?`,
                 onClick={handleResetChat}
                 className="text-gray-500 hover:text-gray-300 transition-colors p-1"
                 title="Reset Conversation"
+                aria-label="Reset conversation"
               >
                 <RotateCcw size={15} />
               </button>
@@ -371,6 +589,7 @@ How can I accelerate your placement journey today?`,
                   value={inputMessage}
                   onChange={(e) => setInputMessage(e.target.value)}
                   placeholder="Ask your AI Career Mentor anything about skills, prep, or resume..."
+                  aria-label="Message your AI Career Mentor"
                   className="input-base flex-1 text-xs sm:text-sm py-3 px-4 bg-bg-secondary/80 border-gray-700/80 focus:border-cyan-400"
                 />
 
@@ -380,6 +599,7 @@ How can I accelerate your placement journey today?`,
                   type="submit"
                   disabled={!inputMessage.trim() || isTyping}
                   className="h-10 px-4 rounded-xl bg-gradient-to-r from-cyan-500 via-indigo-600 to-purple-600 text-white font-bold flex items-center justify-center shadow-glow-cyan hover:opacity-95 transition-opacity disabled:opacity-50 cursor-pointer"
+                  aria-label="Send message"
                 >
                   <Send size={15} />
                 </motion.button>

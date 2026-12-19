@@ -12,9 +12,11 @@ import {
   TrendingUp,
   UserCircle,
   Settings,
+  HelpCircle,
   X,
   Zap,
   ChevronRight,
+  Sliders,
 } from 'lucide-react'
 import { clsx } from 'clsx'
 import Tooltip from '../ui/Tooltip'
@@ -23,6 +25,7 @@ import Tooltip from '../ui/Tooltip'
 const navItems = [
   { label: 'Overview',       icon: LayoutDashboard, path: '/dashboard',      group: 'main' },
   { label: 'Career Twin',    icon: User2,           path: '/career-twin',    group: 'main' },
+  { label: 'What-If Simulator', icon: Sliders,      path: '/simulator',      group: 'main' },
   { label: 'Career Roadmap', icon: Map,             path: '/career-roadmap', group: 'main' },
   { label: 'Resume Analyzer',icon: FileText,        path: '/resume-analyzer',group: 'tools' },
   { label: 'Job Match',      icon: Briefcase,       path: '/job-match',      group: 'tools' },
@@ -35,6 +38,7 @@ const navItems = [
 const bottomItems = [
   { label: 'Profile',  icon: UserCircle, path: '/profile' },
   { label: 'Settings', icon: Settings,   path: '/settings' },
+  { label: 'Help',     icon: HelpCircle, path: '/help' },
 ]
 
 const mainItems  = navItems.filter(i => i.group === 'main')
