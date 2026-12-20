@@ -84,6 +84,12 @@ export const getRoadmap = asyncHandler(async (req, res) => {
   });
 
   if (!roadmap) {
+    // New accounts start empty: only generate a roadmap once the user has
+    // completed onboarding so it reflects their real target role and skills.
+    if (!req.user.onboardingCompleted) {
+      return res.json({ success: true, roadmap: null });
+    }
+
     const ctx = await buildRoadmapContext(req);
     const generated = await generateRoadmap(ctx.targetRole, ctx.skillGaps, ctx.userProfile);
     roadmap = await Roadmap.create({

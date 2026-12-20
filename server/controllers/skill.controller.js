@@ -15,15 +15,6 @@ function clampLevel(value, fallback = 0) {
   return Math.max(0, Math.min(100, Math.round(number)));
 }
 
-const DEFAULT_SKILLS = [
-  { name: 'DSA', category: 'DSA', level: 85, previousLevel: 79 },
-  { name: 'Development', category: 'Development', level: 78, previousLevel: 72 },
-  { name: 'Projects', category: 'Projects', level: 72, previousLevel: 68 },
-  { name: 'CS Fundamentals', category: 'CS Fundamentals', level: 64, previousLevel: 58 },
-  { name: 'Resume', category: 'Resume', level: 70, previousLevel: 65 },
-  { name: 'Communication', category: 'Communication', level: 68, previousLevel: 62 },
-];
-
 /**
  * GET /api/skills
  */
@@ -58,13 +49,6 @@ export const getSkills = asyncHandler(async (req, res) => {
       }
     }
     skills = await Skill.find({ user: req.user._id }).sort({ createdAt: 1 });
-  }
-
-  // Fallback for accounts that never completed onboarding.
-  if (skills.length === 0) {
-    skills = await Skill.insertMany(
-      DEFAULT_SKILLS.map((s) => ({ ...s, user: req.user._id }))
-    );
   }
 
   res.json({ success: true, skills });

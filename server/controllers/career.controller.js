@@ -169,6 +169,11 @@ async function generateAndStoreAssessment(req) {
  * POST /api/career/refresh or ?refresh=1 to recalculate from current data.
  */
 export const getAssessment = asyncHandler(async (req, res) => {
+  // New accounts start with no assessment until onboarding gives us real data.
+  if (!req.user.onboardingCompleted) {
+    return res.json({ success: true, assessment: null });
+  }
+
   if (req.query.refresh !== '1') {
     const existing = await CareerAssessment.findOne({ user: req.user._id }).sort({
       createdAt: -1,
@@ -186,6 +191,10 @@ export const getAssessment = asyncHandler(async (req, res) => {
  * POST /api/career/refresh
  */
 export const refreshAssessment = asyncHandler(async (req, res) => {
+  if (!req.user.onboardingCompleted) {
+    return res.json({ success: true, assessment: null });
+  }
+
   const assessment = await generateAndStoreAssessment(req);
   res.json({ success: true, assessment });
 });

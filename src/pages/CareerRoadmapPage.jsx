@@ -217,6 +217,7 @@ export default function CareerRoadmapPage() {
   // ── Backend roadmap state ─────────────────────────────────
   const [dataMode, setDataMode] = useState(demoMode ? 'local' : 'loading')
   const [roadmap, setRoadmap] = useState(null)
+  const [needsOnboarding, setNeedsOnboarding] = useState(false)
   const [loading, setLoading] = useState(!demoMode)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
@@ -266,7 +267,13 @@ export default function CareerRoadmapPage() {
         if (profRes) setProfile((prev) => mergeBackendProfile(prev, profRes))
         if (rmRes?.roadmap) {
           setRoadmap(rmRes.roadmap)
+          setNeedsOnboarding(false)
           setDataMode('backend')
+        } else if (!user?.onboardingCompleted) {
+          // Fresh accounts have no roadmap yet — show a clean empty state
+          // instead of a pre-filled local plan.
+          setNeedsOnboarding(true)
+          setDataMode('local')
         } else {
           setDataMode('local')
           setError('Could not load your AI roadmap — showing a local plan instead.')
@@ -443,6 +450,31 @@ export default function CareerRoadmapPage() {
   const selectedDay = selectedDate.getDate()
   const targetLabels = ['Complete priority track', 'Publish a project', 'Prepare for interviews', 'Reach your target role']
   const controlsDisabled = Boolean(busyTaskId) || resetting || regenerating
+
+  if (needsOnboarding) {
+    return (
+      <div className="roadmap-page max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-7 pb-8">
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          className="rounded-2xl border border-blue-500/20 bg-[#04101f] p-10 sm:p-16 text-center"
+        >
+          <Map size={30} className="mx-auto text-cyan-400 mb-4" />
+          <h1 className="text-xl sm:text-2xl font-bold text-white">Your career roadmap starts here</h1>
+          <p className="text-sm text-slate-400 mt-2 max-w-lg mx-auto">
+            Complete onboarding with your target role and current skills, and AI will build a step-by-step roadmap tailored to you.
+          </p>
+          <button
+            type="button"
+            onClick={() => navigate('/onboarding')}
+            className="inline-flex items-center gap-2 mt-5 px-5 py-2.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-sm font-semibold transition-colors"
+          >
+            Complete onboarding <ArrowRight size={16} />
+          </button>
+        </motion.div>
+      </div>
+    )
+  }
 
   if (loading) {
     return (

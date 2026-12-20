@@ -28,6 +28,11 @@ export const getTodayPlan = asyncHandler(async (req, res) => {
   });
 
   if (!plan) {
+    // New accounts start with an empty planner until onboarding is complete.
+    if (!req.user.onboardingCompleted) {
+      return res.json({ success: true, plan: null });
+    }
+
     const hours = defaultHoursFor(req.user);
     const tasks = await generateDailyPlan(hours, req.user);
     plan = await DailyTask.create({
