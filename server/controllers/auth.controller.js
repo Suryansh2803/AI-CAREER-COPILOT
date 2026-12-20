@@ -11,6 +11,7 @@ import CareerAssessment from '../models/CareerAssessment.js';
 import asyncHandler from '../utils/asyncHandler.js';
 import { sendTokenResponse, generateToken } from '../utils/jwt.js';
 import { syncSkillsFromOnboarding } from '../utils/skills.js';
+import { getClientUrl } from '../utils/urls.js';
 
 const EMAIL_RE = /^\S+@\S+\.\S+$/;
 
@@ -327,7 +328,7 @@ export const googleAuthCallback = asyncHandler(async (req, res) => {
   }
 
   const token = generateToken(req.user._id);
-  const frontendUrl = process.env.CLIENT_URL || 'http://localhost:5173';
+  const frontendUrl = getClientUrl();
 
   // Redirect to a dedicated SPA callback route (different from the proxied
   // /auth/google/callback path) with the token in the URL fragment.

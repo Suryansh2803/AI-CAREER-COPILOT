@@ -3,6 +3,7 @@ import { Strategy as GoogleStrategy } from 'passport-google-oauth20';
 import User from '../models/User.js';
 import Profile from '../models/Profile.js';
 import Progress from '../models/Progress.js';
+import { getGoogleCallbackUrl } from '../utils/urls.js';
 
 /**
  * Configure Passport.js for Google OAuth 2.0
@@ -41,8 +42,9 @@ export function configurePassport() {
         clientID: process.env.GOOGLE_CLIENT_ID,
         clientSecret: process.env.GOOGLE_CLIENT_SECRET,
         // Must match the Authorized redirect URI in Google Cloud Console:
-        // <CLIENT_URL>/auth/google/callback (proxied to /api/auth/google/callback by Vite in dev)
-        callbackURL: `${process.env.CLIENT_URL || `http://localhost:${process.env.PORT || 5000}`}/auth/google/callback`,
+        // <CLIENT_URL>/auth/google/callback
+        // (on Vercel this maps to https://<domain>/auth/google/callback)
+        callbackURL: getGoogleCallbackUrl(),
         proxy: true,
       },
       async (accessToken, refreshToken, profile, done) => {

@@ -38,8 +38,7 @@ router.get('/google', (req, res, next) => {
   })(req, res, next);
 });
 
-router.get(
-  '/google/callback',
+export const googleCallbackHandlers = [
   (req, res, next) => {
     if (!googleIsConfigured()) {
       return res.status(503).json({
@@ -47,10 +46,16 @@ router.get(
       });
     }
 
-    return passport.authenticate('google', { session: false, failWithError: true })(req, res, next);
+    return passport.authenticate('google', { session: false, failWithError: true })(
+      req,
+      res,
+      next
+    );
   },
-  googleAuthCallback
-);
+  googleAuthCallback,
+];
+
+router.get('/google/callback', ...googleCallbackHandlers);
 
 router.post('/register', [
   body('name').trim().isLength({ min: 2, max: 50 }).withMessage('Name must be 2-50 characters'),
