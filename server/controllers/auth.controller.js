@@ -9,7 +9,7 @@ import Job from '../models/Job.js';
 import Interview from '../models/Interview.js';
 import CareerAssessment from '../models/CareerAssessment.js';
 import asyncHandler from '../utils/asyncHandler.js';
-import { sendTokenResponse } from '../utils/jwt.js';
+import { sendTokenResponse, generateToken } from '../utils/jwt.js';
 import { syncSkillsFromOnboarding } from '../utils/skills.js';
 
 const EMAIL_RE = /^\S+@\S+\.\S+$/;
@@ -28,7 +28,7 @@ export const register = asyncHandler(async (req, res) => {
   }
 
   // Create user
-  const user = await User.create({ name, email, password });
+  const user = await User.create({ name, email, password, provider: 'local' });
 
   // Create blank profile
   await Profile.create({ user: user._id });
@@ -55,6 +55,11 @@ export const login = asyncHandler(async (req, res) => {
   if (!user) {
     res.status(401);
     throw new Error('Invalid email or password.');
+  }
+
+  if (!user.password) {
+    res.status(401);
+    throw new Error('This account was created with Google. Please use "Continue with Google" to sign in.');
   }
 
   // Check password
@@ -322,12 +327,11 @@ export const googleAuthCallback = asyncHandler(async (req, res) => {
   }
 
   const token = generateToken(req.user._id);
-  const clientId = process.env.GOOGLE_CLIENT_ID || '';
   const frontendUrl = process.env.CLIENT_URL || 'http://localhost:5173';
 
-  // Redirect to frontend with token in URL fragment (avoids exposing token in server logs)
-  // Frontend reads this fragment and completes the login flow
-  const redirectUrl = `${frontendUrl}/auth/google/callback#access_token=${token}&token_type=Bearer&expires_in=604800&name=${encodeURIComponent(
+  // Redirect to a dedicated SPA callback route (different from the proxied
+  // /auth/google/callback path) with the token in the URL fragment.
+  const redirectUrl = `${frontendUrl}/auth/callback#access_token=${token}&token_type=Bearer&expires_in=604800&name=${encodeURIComponent(
     req.user.name || 'User'
   )}&email=${encodeURIComponent(req.user.email)}`;
 

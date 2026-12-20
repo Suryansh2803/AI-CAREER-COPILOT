@@ -40,7 +40,9 @@ export function configurePassport() {
       {
         clientID: process.env.GOOGLE_CLIENT_ID,
         clientSecret: process.env.GOOGLE_CLIENT_SECRET,
-        callbackURL: `${process.env.BACKEND_URL || `http://localhost:${process.env.PORT || 5000}`}/api/auth/google/callback`,
+        // Must match the Authorized redirect URI in Google Cloud Console:
+        // <CLIENT_URL>/auth/google/callback (proxied to /api/auth/google/callback by Vite in dev)
+        callbackURL: `${process.env.CLIENT_URL || `http://localhost:${process.env.PORT || 5000}`}/auth/google/callback`,
         proxy: true,
       },
       async (accessToken, refreshToken, profile, done) => {
@@ -56,6 +58,7 @@ export function configurePassport() {
               email,
               avatar: profile.photos?.[0]?.value || null,
               role: 'user',
+              provider: 'google',
             });
 
             await Profile.create({ user: user._id });

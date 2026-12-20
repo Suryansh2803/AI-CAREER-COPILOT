@@ -19,9 +19,15 @@ const userSchema = new mongoose.Schema({
   },
   password: {
     type: String,
-    required: [true, 'Password is required'],
+    // Optional for OAuth (Google) accounts; local registration enforces a password.
+    required: false,
     minlength: 6,
     select: false,  // Don't return password by default
+  },
+  provider: {
+    type: String,
+    enum: ['local', 'google'],
+    default: 'local',
   },
   avatar: {
     type: String,
@@ -60,6 +66,7 @@ userSchema.pre('save', async function () {
 
 // Compare password method
 userSchema.methods.comparePassword = async function (candidatePassword) {
+  if (!this.password || !candidatePassword) return false;
   return bcrypt.compare(candidatePassword, this.password);
 };
 

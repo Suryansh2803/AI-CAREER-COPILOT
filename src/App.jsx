@@ -67,7 +67,7 @@ export default function App() {
         </Route>
 
         {/* ─── Auth Callbacks ─── */}
-        <Route path="/auth/google/callback" element={<OAuthCallbackPage />} />
+        <Route path="/auth/callback" element={<OAuthCallbackPage />} />
 
         {/* ─── Fallbacks ─── */}
         <Route path="/404" element={<NotFoundPage />} />

@@ -133,11 +133,11 @@ export const authAPI = {
   getMe: () =>
     api.get('/auth/me'),
 
-  getMeWithToken: (token) =>
-    api.get('/auth/me').then(() => {
-      api.setToken(token)
-      return api.get('/auth/me')
-    }),
+  getMeWithToken: async (token) => {
+    api.setToken(token)
+    localStorage.removeItem('acc_demo_mode')
+    return api.get('/auth/me')
+  },
 
   updateMe: (data) =>
     api.put('/auth/me', data),

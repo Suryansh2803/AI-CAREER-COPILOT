@@ -367,7 +367,9 @@ export function AuthProvider({ children }) {
     if (!result?.user) throw new Error('Failed to fetch user profile')
 
     localStorage.setItem(STORAGE_KEYS.USER, JSON.stringify(result.user))
+    localStorage.removeItem(STORAGE_KEYS.DEMO_MODE)
     setUser(result.user)
+    setDemoMode(false)
     hydrateOnboardingFromUser(result.user)
     return result.user
   }, [])
