@@ -206,10 +206,14 @@ export default function RegisterPage() {
             )}
 
             {/* Google */}
-            <div className="w-full flex items-center justify-center gap-2.5 px-4 py-3 bg-bg-secondary border border-gray-700 rounded-xl text-sm font-medium text-gray-500 mb-5" aria-label="Google sign-up unavailable">
+            <button
+              type="button"
+              onClick={() => (window.location.href = '/api/auth/google')}
+              className="w-full flex items-center justify-center gap-2.5 px-4 py-3 bg-bg-secondary hover:bg-white/5 border border-gray-700 hover:border-gray-500 rounded-xl text-sm font-medium text-gray-200 transition-base mb-5"
+            >
               <GoogleIcon />
-              Google sign-up isn’t configured yet
-            </div>
+              Continue with Google
+            </button>
 
             <div className="relative mb-5">
               <div className="absolute inset-0 flex items-center">
