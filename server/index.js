@@ -1,25 +1,30 @@
 import 'dotenv/config';
-
 import app from './app.js';
-import { connectDB } from './config/database.js';
+import { connectDB, disconnectDB } from './config/database.js';
 
-const PORT = process.env.PORT || 5000;
+const port = process.env.PORT || 5000;
 
-// ─── Start ───
-const startServer = async () => {
-  try {
-    await connectDB();
-    app.listen(PORT, () => {
-      console.log(`\n🚀 AI Career Copilot API running on port ${PORT}`);
-      console.log(`   Environment: ${process.env.NODE_ENV}`);
-      console.log(`   Health: http://localhost:${PORT}/api/health\n`);
+try {
+  await connectDB();
+  const server = app.listen(port, () => console.log(`API listening on port ${port}`));
+  let stopping = false;
+  function shutdown() {
+    if (stopping) return;
+    stopping = true;
+    setTimeout(() => process.exit(1), 10000).unref();
+    server.close(async (error) => {
+      try {
+        await disconnectDB();
+        if (error) process.exitCode = 1;
+      } catch {
+        process.exitCode = 1;
+      }
     });
-  } catch (err) {
-    console.error('❌ Failed to start server:', err.message);
-    process.exit(1);
   }
-};
-
-startServer();
-
-export default app;
+  process.on('SIGTERM', shutdown);
+  process.on('SIGINT', shutdown);
+} catch (error) {
+  console.error('Failed to start API:', error.message);
+  await disconnectDB();
+  process.exitCode = 1;
+}

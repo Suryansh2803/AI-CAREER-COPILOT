@@ -4,41 +4,24 @@
  * Populates initial data for the demo user
  */
 
-import dotenv from 'dotenv';
-dotenv.config();
-
-import mongoose from 'mongoose';
+import { isDeployed } from '../config/runtime.js';
 import User from '../models/User.js';
 import Profile from '../models/Profile.js';
 import Skill from '../models/Skill.js';
 import Progress from '../models/Progress.js';
-import CareerAssessment from '../models/CareerAssessment.js';
 import Roadmap from '../models/Roadmap.js';
 import DailyTask from '../models/DailyTask.js';
 import Job from '../models/Job.js';
 import Interview from '../models/Interview.js';
-import Resume from '../models/Resume.js';
 
-export async function seed(force = true) {
+export async function seed() {
+  if (isDeployed()) throw new Error('Demo seeding is available only in local development');
   const existingUser = await User.findOne({ email: 'demo@example.com' });
-  if (existingUser && !force) {
+  if (existingUser) {
     return existingUser;
   }
 
   console.log('🌱 Seeding database...');
-
-  if (force) {
-    await User.deleteMany({});
-    await Profile.deleteMany({});
-    await Skill.deleteMany({});
-    await Progress.deleteMany({});
-    await CareerAssessment.deleteMany({});
-    await Roadmap.deleteMany({});
-    await DailyTask.deleteMany({});
-    await Job.deleteMany({});
-    await Interview.deleteMany({});
-    await Resume.deleteMany({});
-  }
 
   // Create demo user
   const user = await User.create({
@@ -237,13 +220,4 @@ export async function seed(force = true) {
   console.log('  Demo Account: demo@example.com | Demo@1234\n');
 
   return user;
-}
-
-// If executed directly:
-if (process.argv[1] && process.argv[1].endsWith('seed.js')) {
-  const { connectDB } = await import('../config/database.js');
-  await connectDB();
-  await seed(true);
-  await mongoose.connection.close();
-  process.exit(0);
 }

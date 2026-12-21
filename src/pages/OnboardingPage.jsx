@@ -41,7 +41,7 @@ const STEPS = [
   { id: 5, title: 'DSA & Coding', subtitle: 'Problem Solving & Topics Covered', icon: Binary },
   { id: 6, title: 'Projects', subtitle: 'Key Repositories & Real-World Apps', icon: FolderGit2, skippable: true },
   { id: 7, title: 'Certifications', subtitle: 'Credentials & Verified Skills', icon: Award, skippable: true },
-  { id: 8, title: 'Resume Upload', subtitle: 'Upload CV for AI Parsing', icon: FileText, skippable: true },
+  { id: 8, title: 'Resume', subtitle: 'Add a resume to your profile', icon: FileText, skippable: true },
 ]
 
 // ── Predefined Options ──────────────────────────────────────
@@ -134,8 +134,7 @@ export default function OnboardingPage() {
   const [saveError, setSaveError] = useState('')
   const [errors, setErrors] = useState({})
   const [customSkillInput, setCustomSkillInput] = useState('')
-  const [resumeFile, setResumeFile] = useState(null)
-  const [uploadProgress, setUploadProgress] = useState(0)
+  const [fileError, setFileError] = useState('')
 
   const [formData, setFormData] = useState({
     // Step 1: Personal
@@ -156,33 +155,15 @@ export default function OnboardingPage() {
     targetPackage: '18 – 30 LPA',
 
     // Step 4: Technical Skills
-    skills: ['C++', 'Python', 'React', 'SQL'],
+    skills: [],
 
     // Step 5: DSA
-    dsaProblems: '150 – 300',
-    dsaTopics: ['Arrays & Strings', 'Trees & BST', 'Dynamic Programming'],
-    dsaLevel: 'Intermediate',
+    dsaProblems: '',
+    dsaTopics: [],
+    dsaLevel: '',
 
-    // Step 6: Projects
-    projects: [
-      {
-        name: 'AI Code Reviewer',
-        description: 'Automated pull-request code reviewer analyzing AST patterns with LLMs.',
-        techStack: 'React, Node.js, OpenAI API, TailwindCSS',
-        github: 'https://github.com/example/ai-code-reviewer',
-        liveUrl: 'https://ai-code-reviewer.demo.app',
-      },
-    ],
-
-    // Step 7: Certifications
-    certifications: [
-      {
-        name: 'AWS Certified Cloud Practitioner',
-        issuer: 'Amazon Web Services',
-        year: '2025',
-        credentialUrl: 'https://aws.amazon.com/verify/demo',
-      },
-    ],
+    projects: [],
+    certifications: [],
 
     // Step 8: Resume
     resumeFileName: '',
@@ -341,25 +322,17 @@ export default function OnboardingPage() {
     }))
   }
 
-  // Simulated Resume Upload
-  const handleFileUpload = (e) => {
-    const file = e.target.files?.[0]
-    if (file) {
-      setResumeFile(file)
-      updateField('resumeFileName', file.name)
-      updateField('resumeFileSize', `${(file.size / (1024 * 1024)).toFixed(2)} MB`)
-      // Simulate smooth upload progress
-      setUploadProgress(10)
-      const interval = setInterval(() => {
-        setUploadProgress((p) => {
-          if (p >= 100) {
-            clearInterval(interval)
-            return 100
-          }
-          return p + 20
-        })
-      }, 100)
+  const selectResume = (file) => {
+    if (!file) return
+    if (!/\.(pdf|docx?)$/i.test(file.name) || file.size > 10 * 1024 * 1024) {
+      setFileError('Choose a PDF or Word file up to 10 MB.')
+      return
     }
+    setFileError('')
+    updateField('resumeFileName', file.name)
+    updateField('resumeFileSize', file.size < 1024 * 1024
+      ? `${Math.ceil(file.size / 1024)} KB`
+      : `${(file.size / (1024 * 1024)).toFixed(2)} MB`)
   }
 
   // ── Validation ──────────────────────────────────────────────
@@ -1121,57 +1094,60 @@ export default function OnboardingPage() {
             {currentStep === 8 && (
               <div className="space-y-5">
                 <div className="p-4 rounded-xl bg-cyan-500/5 border border-cyan-500/20 text-xs text-gray-300">
-                  <p className="font-semibold text-cyan-400 mb-1">AI Resume Matcher Ready</p>
-                  Upload your CV in PDF or DOCX format. The AI Copilot uses this to calibrate your Resume Score,
-                  recommend bullet-point improvements, and cross-match with placement jobs.
+                  <p className="font-semibold text-cyan-400 mb-1">Resume details</p>
+                  Select your resume to save its name and size on your profile. Open Resume Analyzer to review the contents of a PDF.
                 </div>
 
                 {/* Upload Drag/Drop Box */}
-                <label className="block border-2 border-dashed border-gray-700 hover:border-cyan-500/70 rounded-2xl p-8 text-center cursor-pointer bg-bg-secondary/40 hover:bg-cyan-500/5 transition-all">
+                <label
+                  onDragOver={(event) => event.preventDefault()}
+                  onDrop={(event) => {
+                    event.preventDefault()
+                    selectResume(event.dataTransfer.files[0])
+                  }}
+                  className="block border-2 border-dashed border-gray-700 hover:border-cyan-500/70 rounded-2xl p-8 text-center cursor-pointer bg-bg-secondary/40 hover:bg-cyan-500/5 transition-all"
+                >
                   <input
                     type="file"
                     accept=".pdf,.doc,.docx"
                     className="hidden"
-                    onChange={handleFileUpload}
+                    onChange={(event) => {
+                      selectResume(event.target.files[0])
+                      event.target.value = ''
+                    }}
                   />
                   <div className="flex flex-col items-center justify-center">
                     <div className="w-14 h-14 rounded-2xl bg-cyan-500/15 border border-cyan-500/30 flex items-center justify-center text-cyan-400 mb-3 shadow-inner">
                       <UploadCloud size={28} />
                     </div>
                     <p className="text-sm font-bold text-white mb-1">
-                      Click to upload or drag & drop resume
+                      Choose or drop a resume
                     </p>
                     <p className="text-xs text-gray-500">
-                      PDF, DOCX up to 10MB (Single-page ATS recommended)
+                      PDF or Word, up to 10 MB
                     </p>
                   </div>
                 </label>
 
-                {/* Upload Status Card */}
+                {fileError && <p role="alert" className="text-xs text-red-400">{fileError}</p>}
                 {formData.resumeFileName && (
                   <div className="p-4 rounded-xl bg-bg-secondary/80 border border-cyan-500/30 flex items-center justify-between">
                     <div className="flex items-center gap-3">
                       <div className="w-10 h-10 rounded-lg bg-cyan-500/20 flex items-center justify-center text-cyan-400 font-bold text-xs">
-                        PDF
+                        <FileText size={18} />
                       </div>
                       <div>
                         <p className="text-sm font-semibold text-white">{formData.resumeFileName}</p>
-                        <p className="text-2xs text-gray-400">{formData.resumeFileSize || '1.8 MB'}</p>
+                        <p className="text-2xs text-gray-400">{formData.resumeFileSize}</p>
                       </div>
                     </div>
 
                     <div className="flex items-center gap-3">
-                      {uploadProgress < 100 ? (
-                        <div className="text-xs text-cyan-400 font-mono">{uploadProgress}%</div>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 text-xs text-emerald-400 font-semibold">
-                          <Check size={14} className="stroke-[3]" /> Ready
-                        </span>
-                      )}
                       <button
                         type="button"
+                        aria-label="Remove resume from profile"
                         onClick={() => {
-                          setResumeFile(null)
+                          setFileError('')
                           updateField('resumeFileName', '')
                           updateField('resumeFileSize', '')
                         }}

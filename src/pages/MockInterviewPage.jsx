@@ -89,6 +89,7 @@ export default function MockInterviewPage() {
   const [mediaNotice, setMediaNotice] = useState('')
   const [copyStatus, setCopyStatus] = useState('')
   const [results, setResults] = useState(null)
+  const mediaSession = useRef(null)
   const recognitionRef = useRef(null)
   const cameraRef = useRef(null)
   const displayRef = useRef(null)
@@ -109,10 +110,16 @@ export default function MockInterviewPage() {
     if (displayRef.current && displayStream) displayRef.current.srcObject = displayStream
   }, [cameraStream, displayStream, roomTab])
 
-  useEffect(() => () => {
-    recognitionRef.current?.stop?.()
-    window.speechSynthesis?.cancel?.()
-  }, [])
+  useEffect(() => {
+    if (phase !== 'interview') return
+    const session = new AbortController()
+    mediaSession.current = session
+    return () => {
+      session.abort()
+      recognitionRef.current?.abort()
+      window.speechSynthesis?.cancel?.()
+    }
+  }, [phase])
 
   useEffect(() => () => {
     cameraStream?.getTracks().forEach((track) => track.stop())
@@ -192,9 +199,22 @@ export default function MockInterviewPage() {
     }
   }
 
+  const stopInterviewMedia = () => {
+    mediaSession.current?.abort()
+    recognitionRef.current?.abort()
+    recognitionRef.current = null
+    setMicActive(false)
+    cameraStream?.getTracks().forEach((track) => track.stop())
+    displayStream?.getTracks().forEach((track) => track.stop())
+    setCameraStream(null)
+    setDisplayStream(null)
+    window.speechSynthesis?.cancel?.()
+  }
+
   const finishInterview = async () => {
     if (ending) return
     setEnding(true)
+    stopInterviewMedia()
     let summary
     const completedQuestions = questions.map((question, index) => ({ ...question, ...(responses[index] || {}) }))
     if (!demoMode && activeInterviewId) {
@@ -217,9 +237,6 @@ export default function MockInterviewPage() {
     setResults(summary || summarizeInterview(completedQuestions))
     setPhase('results')
     setEnding(false)
-    setMicActive(false)
-    recognitionRef.current?.stop?.()
-    window.speechSynthesis?.cancel?.()
   }
 
   const moveNext = () => {
@@ -235,6 +252,7 @@ export default function MockInterviewPage() {
   }
 
   const toggleMicrophone = () => {
+    if (!mediaSession.current || mediaSession.current.signal.aborted) return
     if (micActive) {
       recognitionRef.current?.stop?.()
       setMicActive(false)
@@ -252,6 +270,7 @@ export default function MockInterviewPage() {
       recognition.interimResults = true
       const startingDraft = draft.trim()
       recognition.onresult = (event) => {
+        if (recognitionRef.current !== recognition) return
         const transcript = Array.from(event.results).map((item) => item[0].transcript).join(' ').trim()
         const nextDraft = [startingDraft, transcript].filter(Boolean).join(' ')
         setDraft(nextDraft)
@@ -277,8 +296,14 @@ export default function MockInterviewPage() {
       setCameraStream(null)
       return
     }
+    const signal = mediaSession.current?.signal
+    if (!signal || signal.aborted) return
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false })
+      if (signal.aborted) {
+        stream.getTracks().forEach((track) => track.stop())
+        return
+      }
       setCameraStream(stream)
       setMediaNotice('Camera preview is local to this device and is not recorded or sent.')
     } catch (error) {
@@ -296,8 +321,14 @@ export default function MockInterviewPage() {
       setMediaNotice('Screen sharing is not supported in this browser.')
       return
     }
+    const signal = mediaSession.current?.signal
+    if (!signal || signal.aborted) return
     try {
       const stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false })
+      if (signal.aborted) {
+        stream.getTracks().forEach((track) => track.stop())
+        return
+      }
       stream.getVideoTracks()[0].addEventListener('ended', () => setDisplayStream(null), { once: true })
       setDisplayStream(stream)
       setMediaNotice('Screen preview is local to this device and is not recorded or sent.')
@@ -334,11 +365,7 @@ export default function MockInterviewPage() {
   }
 
   const startNewSession = () => {
-    recognitionRef.current?.stop?.()
-    cameraStream?.getTracks().forEach((track) => track.stop())
-    displayStream?.getTracks().forEach((track) => track.stop())
-    setCameraStream(null)
-    setDisplayStream(null)
+    stopInterviewMedia()
     setQuestions([])
     setResponses({})
     setActiveInterviewId(null)

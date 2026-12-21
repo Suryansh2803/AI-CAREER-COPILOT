@@ -5,11 +5,23 @@ AI-powered career planning, resume analysis, job matching, mock interviews, and 
 ## Local development
 
 1. Copy `.env.example` to `.env` and fill in your values.
-2. Install dependencies: `npm install`
+2. Use Node.js 22.13 or later in the 22.x line and install locked dependencies with `npm ci`.
 3. Start backend: `npm run server` (port 5000)
 4. Start frontend: `npx vite --port 5180 --strictPort`
 
-The backend falls back to an embedded in-memory MongoDB when no local MongoDB is available, and seeds the demo account `demo@example.com / Demo@1234`.
+Local development uses a temporary MongoDB instance if the configured database is unavailable. An empty development database gets a demo account (`demo@example.com / Demo@1234`). Run `npm run seed` to add that account to an existing local database. Repeated runs preserve existing records.
+
+## Verification
+
+Run `npm run check` to run lint, API integration tests, and a production build. GitHub Actions runs the same command on pushes and pull requests. The tests start their own MongoDB and HTTP server on local ports. The first run may download the MongoDB binary.
+
+## Production operation
+
+Set `NODE_ENV=production`, `MONGODB_URI`, `JWT_SECRET` and `CLIENT_URL` for a standalone server. Use a generated secret and the exact public frontend origin. Set `GEMINI_API_KEY` to enable Gemini-backed features. Start the API using `npm run server`. Production and Vercel deployments require persistent storage and disable demo seeding.
+
+- `GET /api/health` reports that the API process is responding.
+- `GET /api/ready` pings MongoDB and returns HTTP 200 when ready or HTTP 503 when unavailable.
+- A standalone server drains active HTTP requests on SIGTERM or SIGINT with a ten-second shutdown deadline.
 
 ## Google Sign-In
 

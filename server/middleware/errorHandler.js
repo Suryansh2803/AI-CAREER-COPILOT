@@ -11,7 +11,9 @@ export const notFound = (req, res, next) => {
  * Global error handler
  */
 export const errorHandler = (err, _req, res, _next) => {
-  let statusCode = res.statusCode === 200 ? 500 : res.statusCode;
+  if (res.headersSent) return _next(err);
+  const status = err.status ?? err.statusCode ?? res.statusCode;
+  let statusCode = Number.isInteger(status) && status >= 400 && status <= 599 ? status : 500;
   let message = err.message;
 
   // Mongoose bad ObjectId
@@ -23,7 +25,7 @@ export const errorHandler = (err, _req, res, _next) => {
   // Mongoose duplicate key
   if (err.code === 11000) {
     statusCode = 400;
-    const field = Object.keys(err.keyValue)[0];
+    const field = Object.keys(err.keyValue || err.keyPattern || {})[0] || 'field';
     message = `Duplicate value for ${field}`;
   }
 
@@ -31,6 +33,12 @@ export const errorHandler = (err, _req, res, _next) => {
   if (err.name === 'ValidationError') {
     statusCode = 400;
     message = Object.values(err.errors).map((e) => e.message).join(', ');
+  }
+
+  if (err.type === 'entity.parse.failed') message = 'Invalid JSON body';
+  if (statusCode >= 500) {
+    console.error('API request failed', { method: _req.method, route: _req.route?.path, error: err.name });
+    if (process.env.NODE_ENV !== 'development') message = 'Internal server error';
   }
 
   res.status(statusCode).json({

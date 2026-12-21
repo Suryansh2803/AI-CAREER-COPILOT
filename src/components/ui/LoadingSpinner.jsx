@@ -22,7 +22,7 @@ export default function LoadingSpinner({
   label,
 }) {
   const spinner = (
-    <div className={clsx('flex flex-col items-center gap-3', className)}>
+    <div role="status" className={clsx('flex flex-col items-center gap-3', className)}>
       <div
         className={clsx(
           'rounded-full animate-spin',

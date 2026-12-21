@@ -21,7 +21,7 @@ export const getProgress = asyncHandler(async (req, res) => {
 export const addXP = asyncHandler(async (req, res) => {
   const raw = Number(req.body?.amount);
   const amount = Number.isFinite(raw) ? Math.max(-1000, Math.min(1000, Math.round(raw))) : 10;
-  const progress = await adjustXP(req.user._id, amount || 10);
+  const progress = await adjustXP(req.user._id, amount);
   res.json({ success: true, progress });
 });
 

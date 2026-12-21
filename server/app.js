@@ -4,13 +4,12 @@ import helmet from 'helmet';
 import morgan from 'morgan';
 import cookieParser from 'cookie-parser';
 import rateLimit from 'express-rate-limit';
-import session from 'express-session';
+import { isDeployed } from './config/runtime.js';
 import passport from 'passport';
 
 import { connectDB } from './config/database.js';
 import { errorHandler, notFound } from './middleware/errorHandler.js';
 import { configurePassport } from './config/passport.js';
-import { getClientUrl } from './utils/urls.js';
 
 // Route imports
 import authRoutes, { googleCallbackHandlers } from './routes/auth.routes.js';
@@ -25,6 +24,10 @@ import mentorRoutes from './routes/mentor.routes.js';
 import plannerRoutes from './routes/planner.routes.js';
 import progressRoutes from './routes/progress.routes.js';
 
+if (isDeployed() && (!process.env.JWT_SECRET || process.env.JWT_SECRET === 'your-secret-key-here')) {
+  throw new Error('Set JWT_SECRET before starting the deployed API');
+}
+
 const app = express();
 
 // Behind Vercel / reverse proxies (needed for secure cookies & rate limiting)
@@ -35,10 +38,7 @@ app.use(helmet());
 
 const allowedOrigins = new Set(
   [
-    getClientUrl(),
     process.env.CLIENT_URL,
-    'http://localhost:5180',
-    'http://localhost:5173',
     process.env.VERCEL_PROJECT_PRODUCTION_URL
       ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
       : null,
@@ -56,8 +56,7 @@ app.use(
       const normalized = origin.replace(/\/+$/, '');
       if (
         allowedOrigins.has(normalized) ||
-        /^https:\/\/[a-z0-9-]+\.vercel\.app$/i.test(normalized) ||
-        /^http:\/\/localhost:\d+$/.test(normalized)
+        (!isDeployed() && /^http:\/\/localhost:\d+$/.test(normalized))
       ) {
         return callback(null, true);
       }
@@ -94,11 +93,22 @@ app.get('/api/health', (_req, res) => {
     status: 'ok',
     timestamp: new Date().toISOString(),
     environment: process.env.NODE_ENV,
-    databaseConfigured: Boolean(process.env.MONGODB_URI || !process.env.VERCEL),
+    databaseConfigured: Boolean(process.env.MONGODB_URI || !isDeployed()),
     googleConfigured: Boolean(
       process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET
     ),
   });
+});
+
+app.get('/api/ready', async (_req, res) => {
+  res.set('Cache-Control', 'no-store');
+  try {
+    const connection = await connectDB();
+    await connection.db.command({ ping: 1 }, { timeoutMS: 2000 });
+    res.json({ status: 'ready' });
+  } catch {
+    res.status(503).json({ status: 'unavailable' });
+  }
 });
 
 // ─── Serverless DB connection gate ───
@@ -110,33 +120,15 @@ if (process.env.VERCEL) {
       await connectDB();
       next();
     } catch (err) {
-      console.error('Database connection failed:', err.message);
+      console.error('Database connection failed:', err.name);
       res.status(503).json({
         error: 'Database unavailable',
-        message:
-          'Set MONGODB_URI in your Vercel project environment variables (e.g. a MongoDB Atlas connection string) and redeploy.',
       });
     }
   });
 }
 
-// ─── Session & Passport (for Google OAuth) ───
-app.use(
-  session({
-    secret: process.env.SESSION_SECRET || 'ai-career-copilot-session-secret',
-    resave: false,
-    saveUninitialized: false,
-    proxy: true,
-    cookie: {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'lax',
-      maxAge: 15 * 60 * 1000, // 15 minutes
-    },
-  })
-);
 app.use(passport.initialize());
-app.use(passport.session());
 
 // Configure Passport strategies before routes
 configurePassport();
